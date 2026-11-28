@@ -74,7 +74,7 @@ const planSchema = z.object({
 
 /**
  * The plan's price and AI caps. New prices take effect for new subscriptions
- * (Stripe prices are made on the next checkout); running ones keep theirs.
+ * and for the running ones from their next period (each is charged at the plan's price then).
  */
 export async function updatePlanAction(planId: string, input: z.input<typeof planSchema>): Promise<Result> {
   const admin = await adminClient();
@@ -93,16 +93,16 @@ export async function updatePlanAction(planId: string, input: z.input<typeof pla
 
 /**
  * A workspace's free access, set by hand: pilot (free until changed), a trial
- * until a date, or none (pays). Paid subscriptions are left to Stripe.
+ * until a date, or none (pays). Paid subscriptions are left to their owners.
  */
 export async function setWorkspaceAccessAction(organizationId: string, access: "pilot" | "none" | "trialing", trialEndsAt?: string): Promise<Result> {
   const admin = await adminClient();
   if (!admin) return { ok: false, error: "Ehhez nincs jogosultságod." };
   if (!z.uuid().safeParse(organizationId).success) return { ok: false, error: "Ismeretlen munkaterület." };
-  const { data: org } = await admin.from("organizations").select("stripe_subscription_id, billing_status").eq("id", organizationId).maybeSingle();
-  const o = org as { stripe_subscription_id: string | null; billing_status: string } | null;
-  if (o?.stripe_subscription_id && ["active", "past_due"].includes(o.billing_status)) {
-    return { ok: false, error: "Ennek a munkaterületnek fizetős előfizetése van; azt a Stripe-ban lehet módosítani." };
+  const { data: org } = await admin.from("organizations").select("barion_recurrence_id, billing_status").eq("id", organizationId).maybeSingle();
+  const o = org as { barion_recurrence_id: string | null; billing_status: string } | null;
+  if (o?.barion_recurrence_id && ["active", "past_due"].includes(o.billing_status)) {
+    return { ok: false, error: "Ennek a munkaterületnek fizetős előfizetése van; azt a tulajdonosa mondhatja le az Előfizetés oldalon." };
   }
   let until: string | null = null;
   if (access === "trialing") {

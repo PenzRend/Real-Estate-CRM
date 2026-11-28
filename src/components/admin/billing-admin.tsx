@@ -11,7 +11,7 @@ import type { Payment, WorkspaceBillingRow } from "@/lib/admin";
 import { cn } from "@/lib/cn";
 import { formatDate, formatNumber } from "@/lib/i18n/format";
 
-type PlanProps = { id: string; name: string; priceMonth: number; priceYear: number; aiDailyPerSeat: number; aiMonthlyPerSeat: number | null; hasStripePrices: boolean };
+type PlanProps = { id: string; name: string; priceMonth: number; priceYear: number; aiDailyPerSeat: number; aiMonthlyPerSeat: number | null };
 
 const num = (v: string) => (v.trim() === "" ? null : Number(v));
 
@@ -71,7 +71,7 @@ export function PlanEditor({ plan }: { plan: PlanProps }) {
         <Button type="submit" disabled={busy}>
           {busy ? "Mentés…" : "Mentés"}
         </Button>
-        <span className="text-xs text-muted">{plan.hasStripePrices ? "A Stripe-árak megvannak." : "A Stripe-árak az első fizetéskor jönnek létre."}</span>
+        <span className="text-xs text-muted">Az új ár a futó előfizetéseknél a következő időszaktól érvényes.</span>
       </div>
       {msg && <p className="text-sm text-muted">{msg}</p>}
     </form>
@@ -139,7 +139,7 @@ function AccessRow({ r, owner }: { r: WorkspaceBillingRow; owner: string | null 
   const [busy, start] = useTransition();
   const [msg, setMsg] = useState<string | null>(null);
   const [date, setDate] = useState(() => new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10));
-  const paid = r.stripeCustomerId && (r.status === "active" || r.status === "past_due");
+  const paid = r.hasCard && (r.status === "active" || r.status === "past_due");
   const run = (access: "pilot" | "none" | "trialing") =>
     start(async () => {
       const res = await setWorkspaceAccessAction(r.id, access, access === "trialing" ? date : undefined).catch(actionFailed);
@@ -165,7 +165,7 @@ function AccessRow({ r, owner }: { r: WorkspaceBillingRow; owner: string | null 
           </p>
         </div>
         {paid ? (
-          <span className="text-xs text-muted">Fizetős: a Stripe-ban kezelhető</span>
+          <span className="text-xs text-muted">Fizetős: a tulajdonosa kezeli</span>
         ) : (
           <div className="flex flex-wrap items-center gap-2">
             {r.status !== "pilot" && (
@@ -192,7 +192,7 @@ function AccessRow({ r, owner }: { r: WorkspaceBillingRow; owner: string | null 
   );
 }
 
-/** Stripe payments, with what the Hungarian invoice needs, and whether it was issued. */
+/** Payments, with what the Hungarian invoice needs, and whether it was issued. */
 export function PaymentsList({ payments }: { payments: Payment[] }) {
   const [onlyOpen, setOnlyOpen] = useState(true);
   const open = payments.filter((p) => !p.invoicedAt);
@@ -238,10 +238,12 @@ function PaymentRow({ p }: { p: Payment }) {
             {p.periodStart && p.periodEnd && ` · ${formatDate(p.periodStart)} – ${formatDate(p.periodEnd)}`}
           </p>
         </div>
-        {p.receiptUrl && (
+        {p.receiptUrl ? (
           <a href={p.receiptUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-xs text-muted hover:text-ink">
-            Stripe-nyugta {p.stripeNumber} <ExternalLink className="size-3" />
+            Stripe-nyugta {p.providerRef} <ExternalLink className="size-3" />
           </a>
+        ) : (
+          p.providerRef && <span className="font-mono text-xs text-muted">{p.provider === "barion" ? "Barion" : "Stripe"} · {p.providerRef.slice(0, 12)}</span>
         )}
       </div>
       {/* What the invoice needs: buyer's name, address and tax number. */}

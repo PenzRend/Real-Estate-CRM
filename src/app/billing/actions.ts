@@ -1,41 +1,58 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
-import { checkoutUrl, portalUrl } from "@/lib/billing/data";
+import { setCancelAtPeriodEnd, startCheckout } from "@/lib/billing/data";
 import { createClient } from "@/lib/supabase/server";
 
-export type BillingActionState = { error?: string };
+export type BillingActionState = { error?: string; fields?: Record<string, string> };
 
 const canPay = (role: string) => role === "owner" || role === "admin";
 
-/** Sends the owner to Stripe's payment page for the chosen period. */
+const detailsSchema = z.object({
+  name: z.string().trim().min(2, "Add meg a számlán szereplő nevet.").max(200),
+  email: z.email("Adj meg egy e-mail-címet a számlához.").max(320),
+  zip: z.string().trim().regex(/^\d{4}$/, "Az irányítószám 4 számjegy."),
+  city: z.string().trim().min(2, "Add meg a települést.").max(100),
+  street: z.string().trim().min(3, "Add meg az utcát és a házszámot.").max(200),
+  taxId: z
+    .string()
+    .trim()
+    .max(40)
+    .refine((v) => v === "" || /^\d{8}-?\d-?\d{2}$/.test(v), "Az adószám formája: 12345678-1-12.")
+    .transform((v) => v || null),
+});
+
+/** The invoice details, then on to Barion's payment page for the chosen period. */
 export async function checkoutAction(_: BillingActionState, formData: FormData): Promise<BillingActionState> {
   const user = await getCurrentUser();
   if (!canPay(user.organization.role)) return { error: "Az előfizetést a munkaterület tulajdonosa vagy egy admin intézheti." };
+  const fields = Object.fromEntries(["name", "email", "zip", "city", "street", "taxId"].map((k) => [k, String(formData.get(k) ?? "")]));
+  const parsed = detailsSchema.safeParse(fields);
+  if (!parsed.success) return { error: parsed.error.issues[0].message, fields };
   const interval = formData.get("interval") === "year" ? "year" : "month";
   let url: string;
   try {
-    url = await checkoutUrl(user, interval);
+    url = await startCheckout(user, interval, parsed.data);
   } catch (error) {
     console.error("checkout failed", error instanceof Error ? error.message : error);
-    return { error: "A fizetési oldal most nem érhető el. Próbáld újra pár perc múlva." };
+    return { error: "A fizetési oldal most nem érhető el. Próbáld újra pár perc múlva.", fields };
   }
   redirect(url);
 }
 
-/** Stripe's page for the card, the invoices and cancelling. */
-export async function portalAction(): Promise<BillingActionState> {
+/** Cancels at the end of the paid period, or takes it back. */
+export async function cancelAction(cancel: boolean): Promise<BillingActionState> {
   const user = await getCurrentUser();
   if (!canPay(user.organization.role)) return { error: "Az előfizetést a munkaterület tulajdonosa vagy egy admin kezelheti." };
-  let url: string;
   try {
-    url = await portalUrl(user);
+    await setCancelAtPeriodEnd(user, cancel);
   } catch (error) {
-    console.error("billing portal failed", error instanceof Error ? error.message : error);
-    return { error: "Az előfizetés kezelése most nem érhető el. Próbáld újra pár perc múlva." };
+    console.error("cancel failed", error instanceof Error ? error.message : error);
+    return { error: "Most nem sikerült. Próbáld újra pár perc múlva." };
   }
-  redirect(url);
+  redirect("/billing");
 }
 
 export type RedeemState = { error?: string; code?: string };

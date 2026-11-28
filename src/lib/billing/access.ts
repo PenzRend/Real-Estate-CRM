@@ -11,7 +11,13 @@ export type WorkspaceBilling = {
   planId: string | null;
   interval: "month" | "year" | null;
   seats: number | null;
-  stripeCustomerId: string | null;
+  /** A card is saved with Barion and charged each period. */
+  hasCard: boolean;
+  card: { mask: string; validThru: string | null } | null;
+  /** Renewals that failed in a row. */
+  paymentFailures: number;
+  /** What the invoice is made out to (asked before the first payment). */
+  details: { name: string; email: string; zip: string; city: string; street: string; taxId: string | null } | null;
 };
 
 /** A missed payment keeps working this long while the card is fixed. */

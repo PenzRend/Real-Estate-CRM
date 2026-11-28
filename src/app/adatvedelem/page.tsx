@@ -158,6 +158,10 @@ export default function PrivacyPage() {
               kéréseket nem tárolja (nulla adatmegőrzés), a hangfelvételt és az okmányfotót mi sem mentjük el. Mindkét szolgáltató amerikai cég, ezért az adat az EU-n kívül is
               feldolgozásra kerülhet, az uniós adatvédelmi szabályok szerinti garanciákkal. Az eredményt az ingatlanos ellenőrzi, mielőtt bármi mentődne vagy elmenne.
             </li>
+            <li>
+              Barion Payment Zrt.: az előfizetés díjának kártyás fizetése. A kártyaadatot a Barion kezeli és őrzi (az ismétlődő levonáshoz is); hozzánk csak a fizetés
+              eredménye, a kártya utolsó négy számjegye és lejárata jut el. A számlázási adatokat (név, cím, adószám, e-mail) a számla kiállításához tároljuk.
+            </li>
             <li>Google és Microsoft: csak összekapcsolt fiók esetén, a fenti célokra.</li>
             <li>Az ingatlanos saját levelezési szolgáltatója (céges tárhely, iCloud…): csak bekötött postafiók esetén, a levelek lekéréséhez és küldéséhez.</li>
           </ul>

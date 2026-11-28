@@ -87,14 +87,13 @@ async function Tab({ tab, period }: { tab: string; period: string }) {
                   priceYear: plan.priceYear,
                   aiDailyPerSeat: plan.aiDailyPerSeat,
                   aiMonthlyPerSeat: plan.aiMonthlyPerSeat,
-                  hasStripePrices: !!plan.stripePriceMonthId && !!plan.stripePriceYearId,
                 }}
               />
             ) : (
               <p className="text-sm text-muted">Nincs csomag (a számlázási adatbázis-frissítés még hiányzik?).</p>
             )}
           </Card>
-          <Card title="Fizetések" description="Minden Stripe-fizetéshez neked kell számlát kiállítanod (Billingo). A vevő adatai itt vannak; a számla sorszámát beírva jelölöd késznek.">
+          <Card title="Fizetések" description="Minden fizetéshez neked kell számlát kiállítanod (Billingo). A vevő adatai itt vannak; a számla sorszámát beírva jelölöd késznek.">
             <PaymentsList payments={payments} />
           </Card>
           <Card title="Munkaterületek hozzáférése" description="Pilot: ingyenes, amíg át nem állítod. Próbaidő: ingyenes a megadott napig. Ingyenes vége: csak előfizetéssel használható tovább.">

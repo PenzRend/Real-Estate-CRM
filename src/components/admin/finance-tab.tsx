@@ -198,7 +198,7 @@ export function FinanceTab({
         <Section title="Bevétel és kiadás bontása">
           <dl className="flex flex-col text-sm">
             <div className="flex items-baseline justify-between gap-3 border-b border-border py-2.5">
-              <dt className="text-ink">Bevétel (Stripe)</dt>
+              <dt className="text-ink">Bevétel</dt>
               <dd className="flex items-baseline gap-2 tabular-nums">
                 <Change now={now.income} before={before.income} /> <span className="text-ink">{formatPrice(now.income)}</span>
               </dd>
@@ -274,7 +274,7 @@ export function FinanceTab({
 
       <Section title="Kiadások">
         <p className="-mt-2 text-sm text-muted">
-          Az üzlet saját költségei. A havonta ismétlődőt (pl. Vercel, Supabase) egyszer rögzítsd: minden hónapban beszámít, amíg le nem állítod. A Stripe díjait a havi kimutatásából írd be.
+          Az üzlet saját költségei. A havonta ismétlődőt (pl. Vercel, Supabase) egyszer rögzítsd: minden hónapban beszámít, amíg le nem állítod. A Barion díjait a havi kimutatásából írd be.
         </p>
         <ExpenseForm today={today} />
         <ExpenseList expenses={expenses} today={today} />

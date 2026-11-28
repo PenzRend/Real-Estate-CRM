@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Logo } from "@/components/app-shell/logo";
-import { BillingForms, RedeemCodeForm } from "@/components/billing/billing-forms";
+import { BillingForms, ManageSubscription, RedeemCodeForm } from "@/components/billing/billing-forms";
 import { FeatureShowcase } from "@/components/billing/feature-showcase";
 import { PageSuspense } from "@/components/ui/page-suspense";
 import { getCurrentUser } from "@/lib/auth";
 import { daysLeft, hasAccess, statusLabels } from "@/lib/billing/access";
 import { getPlan, memberCount, workspaceBilling } from "@/lib/billing/data";
+import { chargeAmount } from "@/lib/billing/barion-model";
 import { formatDate, formatNumber } from "@/lib/i18n/format";
 
 export const metadata: Metadata = { title: "Előfizetés", robots: { index: false } };
@@ -18,6 +19,9 @@ async function BillingContent({ searchParams }: { searchParams: PageProps<"/bill
   const access = hasAccess(billing);
   const canPay = user.organization.role !== "member";
   const paid = params.fizetve === "1";
+  const failed = params.sikertelen === "1";
+  const pending = params.folyamatban === "1";
+  const running = billing.hasCard && (billing.status === "active" || (billing.status === "canceled" && access));
 
   const status = (() => {
     switch (billing.status) {
@@ -32,7 +36,7 @@ async function BillingContent({ searchParams }: { searchParams: PageProps<"/bill
           ? `Az előfizetés ${formatDate(billing.currentPeriodEnd)}-ig tart, utána nem újul meg.`
           : `Az előfizetés aktív, a következő fordulónap: ${formatDate(billing.currentPeriodEnd)}.`;
       case "past_due":
-        return "Az utolsó fizetés nem sikerült. Frissítsd a kártyát az Előfizetés kezelése gombbal, különben pár nap múlva szünetel a hozzáférés.";
+        return "Nem sikerült levonni az előfizetés díját. Fizess most lent, akár másik kártyával; különben pár nap múlva szünetel a hozzáférés. Addig naponta újra megpróbáljuk.";
       case "canceled":
         return access ? `Lemondtad; ${formatDate(billing.currentPeriodEnd)}-ig még használhatod.` : "Az előfizetés véget ért. Az adataid megvannak: előfizetéssel folytathatod.";
       default:
@@ -53,7 +57,17 @@ async function BillingContent({ searchParams }: { searchParams: PageProps<"/bill
 
       {paid && (
         <p role="status" className="rounded-2xl bg-success-soft p-4 text-sm text-success">
-          Köszönjük! A fizetés megérkezett; az előfizetés pár másodpercen belül aktív lesz. Ha még nem látod, frissítsd az oldalt.
+          Köszönjük! A fizetés megérkezett, az előfizetés aktív. A számlát e-mailben küldjük.
+        </p>
+      )}
+      {failed && (
+        <p role="alert" className="rounded-2xl bg-danger-soft p-4 text-sm text-danger">
+          A fizetés nem sikerült, vagy megszakadt. Nem vontunk le semmit; próbáld újra, akár másik kártyával.
+        </p>
+      )}
+      {pending && (
+        <p role="status" className="rounded-2xl bg-surface p-4 text-sm text-ink">
+          A fizetést a Barion még feldolgozza. Pár perc múlva frissítsd az oldalt; ha sikerült, itt látod.
         </p>
       )}
 
@@ -79,20 +93,29 @@ async function BillingContent({ searchParams }: { searchParams: PageProps<"/bill
             </p>
           </div>
           {!access && <FeatureShowcase />}
-          {canPay ? (
+          {!canPay ? (
+            <p className="text-sm text-muted">Az előfizetést a munkaterület tulajdonosa vagy egy admin intézi.</p>
+          ) : running ? (
+            <ManageSubscription
+              card={billing.card}
+              nextCharge={formatDate(billing.currentPeriodEnd)}
+              nextAmount={`${formatNumber(chargeAmount({ month: plan.priceMonth, year: plan.priceYear }, billing.interval ?? "month", seats))} Ft`}
+              cancelAtPeriodEnd={billing.cancelAtPeriodEnd || billing.status === "canceled"}
+            />
+          ) : (
             <BillingForms
               priceMonth={plan.priceMonth}
               priceYear={plan.priceYear}
               seats={seats}
-              subscribed={billing.status === "active" || billing.status === "past_due" || (billing.status === "canceled" && access)}
-              hasCustomer={!!billing.stripeCustomerId}
+              details={billing.details}
+              email={user.email}
+              interval={billing.interval}
+              payNow={billing.status === "past_due"}
             />
-          ) : (
-            <p className="text-sm text-muted">Az előfizetést a munkaterület tulajdonosa vagy egy admin intézi.</p>
           )}
           <p className="text-xs text-muted">
-            A fizetés a Stripe biztonságos oldalán történik; kártyaadat nálunk nem fordul meg. Az árak végösszegek (alanyi adómentes), a számlát e-mailben küldjük. Bármikor lemondhatod, a
-            kifizetett időszak végéig használhatod.
+            A fizetés a Barion biztonságos oldalán történik; a kártyát a Barion őrzi, nálunk nem fordul meg. Időszakonként automatikusan levonjuk a díjat, a csapat akkori létszámával. Az árak
+            végösszegek (alanyi adómentes), a számlát e-mailben küldjük. Bármikor lemondhatod, a kifizetett időszak végéig használhatod.
           </p>
         </section>
       )}

@@ -1,4 +1,4 @@
-// The admin's Pénzügyek page: income from Stripe payments, the business's own
+// The admin's Pénzügyek page: income from card payments (Barion), the business's own
 // expenses, the result month by month, and the recurring revenue the paying
 // workspaces bring. Pure, so it is tested; lib/admin.ts loads the rows.
 
@@ -8,7 +8,7 @@ export const EXPENSE_CATEGORIES = {
   ai: "AI-szolgáltatók",
   email: "E-mail-küldés",
   domain: "Domain",
-  payment_fees: "Fizetési díjak (Stripe)",
+  payment_fees: "Fizetési díjak (Barion)",
   accounting: "Könyvelés",
   marketing: "Marketing",
   tools: "Egyéb szoftverek",

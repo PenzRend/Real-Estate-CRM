@@ -330,7 +330,8 @@ export type WorkspaceBillingRow = {
   cancelAtPeriodEnd: boolean;
   interval: string | null;
   seats: number | null;
-  stripeCustomerId: string | null;
+  /** Pays with a card saved at Barion. */
+  hasCard: boolean;
 };
 
 /** Every workspace's billing state, newest first. Empty before the billing migration. */
@@ -339,7 +340,7 @@ export async function listWorkspaceBilling(): Promise<WorkspaceBillingRow[]> {
   if (!admin) return [];
   const { data, error } = await admin
     .from("organizations")
-    .select("id, name, is_personal, created_at, billing_status, trial_ends_at, current_period_end, cancel_at_period_end, billing_interval, seats, stripe_customer_id")
+    .select("id, name, is_personal, created_at, billing_status, trial_ends_at, current_period_end, cancel_at_period_end, billing_interval, seats, barion_recurrence_id")
     .order("created_at", { ascending: false })
     .limit(500);
   if (error) {
@@ -357,7 +358,7 @@ export async function listWorkspaceBilling(): Promise<WorkspaceBillingRow[]> {
     cancelAtPeriodEnd: r.cancel_at_period_end,
     interval: r.billing_interval,
     seats: r.seats,
-    stripeCustomerId: r.stripe_customer_id,
+    hasCard: !!r.barion_recurrence_id,
   }));
 }
 
@@ -374,18 +375,20 @@ export type Payment = {
   customerAddress: string | null;
   customerTaxId: string | null;
   receiptUrl: string | null;
-  stripeNumber: string | null;
+  /** The provider's id for the payment (Barion's payment id, or Stripe's invoice number). */
+  providerRef: string | null;
+  provider: string;
   invoiceNumber: string | null;
   invoicedAt: string | null;
 };
 
-/** Payments from Stripe, newest first, with what the Hungarian invoice needs. */
+/** Payments (Barion, earlier Stripe), newest first, with what the Hungarian invoice needs. */
 export async function listPayments(): Promise<Payment[]> {
   const admin = createAdminClient();
   if (!admin) return [];
   const { data, error } = await admin
     .from("payments")
-    .select("id, organization_id, amount_huf, paid_at, period_start, period_end, description, customer_email, customer_name, customer_address, customer_tax_id, receipt_url, stripe_invoice_number, invoice_number, invoiced_at")
+    .select("id, organization_id, amount_huf, paid_at, period_start, period_end, description, customer_email, customer_name, customer_address, customer_tax_id, receipt_url, stripe_invoice_number, barion_payment_id, provider, invoice_number, invoiced_at")
     .order("paid_at", { ascending: false })
     .limit(300);
   if (error) {
@@ -405,7 +408,8 @@ export async function listPayments(): Promise<Payment[]> {
     customerAddress: r.customer_address,
     customerTaxId: r.customer_tax_id,
     receiptUrl: r.receipt_url,
-    stripeNumber: r.stripe_invoice_number,
+    providerRef: r.barion_payment_id ?? r.stripe_invoice_number,
+    provider: r.provider ?? "stripe",
     invoiceNumber: r.invoice_number,
     invoicedAt: r.invoiced_at,
   }));
@@ -436,8 +440,9 @@ export function configStatus() {
       { name: "PRIVACY_*", ok: has("PRIVACY_CONTROLLER", "PRIVACY_EMAIL"), what: "Adatkezelési tájékoztató adatai" },
       { name: "AI_MONTHLY_LIMIT", ok: has("AI_MONTHLY_LIMIT"), what: "Havi AI-keret", optional: true },
       { name: "AI_DAILY_LIMIT", ok: has("AI_DAILY_LIMIT"), what: "Napi AI-keret (ha nincs: 100)", optional: true },
-      { name: "STRIPE_SECRET_KEY", ok: has("STRIPE_SECRET_KEY"), what: "Kártyás fizetés (Stripe)" },
-      { name: "STRIPE_WEBHOOK_SECRET", ok: has("STRIPE_WEBHOOK_SECRET"), what: "Fizetések visszaigazolása a Stripe-tól" },
+      { name: "BARION_POS_KEY", ok: has("BARION_POS_KEY"), what: "Kártyás fizetés (Barion)" },
+      { name: "BARION_PAYEE", ok: has("BARION_PAYEE"), what: "A Barion-tárca e-mail-címe, ahová a pénz érkezik" },
+      { name: "BARION_ENV", ok: process.env.BARION_ENV === "prod", what: "„prod”: valódi fizetések (ha nincs: a Barion tesztrendszere)", optional: true },
     ] as { name: string; ok: boolean; what: string; optional?: boolean }[],
   };
 }

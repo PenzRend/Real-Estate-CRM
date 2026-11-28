@@ -14,6 +14,7 @@ import { morningMessage, todaysViewings } from "@/lib/viewings/day";
 import { asBackgroundJob } from "@/lib/supabase/db";
 import { getSummary } from "@/lib/summary/data";
 import { summaryLine, type PeriodKind } from "@/lib/summary/period";
+import { renewSubscriptions } from "@/lib/billing/data";
 import { jobUser } from "./job-user";
 
 // The background jobs behind /api/cron. Each runs for every workspace with the
@@ -233,8 +234,17 @@ async function viewingRemindersJob(admin: SupabaseClient, now: Date): Promise<Jo
 }
 
 /** Once a morning (7:00): tomorrow's viewing reminders, and the weekly seller reports on Mondays. */
+/** Subscriptions: each saved card whose period ends today is charged (Barion). */
+async function renewalsJob(admin: SupabaseClient, now: Date): Promise<JobResult> {
+  return renewSubscriptions(admin, now).catch((e) => {
+    console.error("cron renewals failed", e instanceof Error ? e.message : e);
+    return { renewals: "failed" };
+  });
+}
+
 async function dailyJob(admin: SupabaseClient, now: Date): Promise<JobResult> {
   return {
+    ...(await renewalsJob(admin, now)),
     ...(await viewingRemindersJob(admin, now)),
     ...(await sellerReportsJob(admin, now)),
     ...(await officeWeekJob(admin, now)),

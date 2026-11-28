@@ -2,8 +2,7 @@
 
 Flavio sells one plan, priced per agent (every member of a workspace is one
 seat), monthly or yearly. The price and the AI caps per agent are edited on
-**/admin → Előfizetések**; Flavio makes the matching Stripe prices itself on
-the next checkout. Prices are final amounts: the seller is VAT-exempt
+**/admin → Előfizetések**. Prices are final amounts: the seller is VAT-exempt
 (alanyi adómentes).
 
 Who can use the app:
@@ -12,59 +11,72 @@ Who can use the app:
 |---|---|
 | **Pilot** | Free until the admin changes it (everyone who was here before billing). |
 | **Próbaidő** | Free until a date: 30 days from a sign-up code, or set by the admin. |
-| **Előfizető** | Paid through Stripe. A missed payment keeps working for 7 days. |
+| **Előfizető** | Paid through Barion. A missed payment keeps working for 7 days. |
 | **Lemondva** | Works until the end of the paid period. |
 | **Nincs hozzáférés** | Signed up without a code, or the free period ended: the app sends them to **/billing**. |
 
 The data is never deleted for lack of payment; the paywall only stops using
 the app (and its AI) until they subscribe.
 
-## 1. Stripe account
+## How paying works (Barion)
 
-1. Sign up at https://dashboard.stripe.com and activate the account for
-   Hungary, with the e.v. details and the bank account for payouts.
-2. **Settings → Business → Customer emails**: turn on emails for successful
-   payments and failed payments.
-3. **Settings → Billing → Customer portal**: turn it on; allow updating the
-   payment method, cancelling (at the end of the period) and viewing invoices.
-   Leave plan switching off.
-4. Try everything in **test mode** first (the toggle in the dashboard), with
-   test keys and card `4242 4242 4242 4242`.
+- **First payment**: the owner (or an admin) gives the invoice details on
+  **/billing**, picks monthly or yearly, and pays on Barion's page. Barion
+  saves the card there (Flavio only keeps a token and the last four digits).
+- **Renewals**: the daily job (`/api/cron?job=daily`) charges the saved card
+  on the day the period ends, for the team's size at that moment. A failed
+  charge makes the workspace *Elmaradt fizetés*: the owners get a phone
+  notification, the card is tried again once a day (four times at most), and
+  the app keeps working for 7 days after the period's end. The owner can pay
+  at once on /billing, with any card.
+- **Cancelling**: on /billing; the paid period runs out, nothing more is
+  charged. It can be taken back until then.
+- **Confirming**: Barion's notice (`/api/barion/callback`) and the customer's
+  return (`/billing/visszateres`) both only name a payment; its state is
+  always read back from Barion with the shop's key, and each payment counts
+  once (`billing_attempts`).
+
+## 1. Barion account
+
+1. Register a shop at https://www.barion.com (Üzleti fiók → Webshop), with
+   the e.v. details; Barion checks the business and approves the shop.
+2. Ask Barion to enable **token payments (recurring / RecurringPayment)**
+   for the shop: subscriptions need them.
+3. Try everything first in Barion's **test system** (https://secure.test.barion.com):
+   a separate test shop and wallet; no money moves. Barion's docs list the
+   test cards.
 
 ## 2. Keys in Vercel
 
 | Name | Value |
 |---|---|
-| `STRIPE_SECRET_KEY` | **Developers → API keys → Secret key** (`sk_test_…` while testing, `sk_live_…` for real) |
-| `STRIPE_WEBHOOK_SECRET` | from step 3 (`whsec_…`) |
+| `BARION_POS_KEY` | The shop's secret key (**Webshopok → a shop → Titkos kulcs / POSKey**) |
+| `BARION_PAYEE` | The e-mail address of the Barion wallet the money goes to |
+| `BARION_ENV` | `prod` for real payments; leave it out (or `test`) for the test system |
 
-Never paste them into chat or commit them.
+Test and live shops have different keys. Never paste them into chat or
+commit them. Redeploy after changing them.
 
-## 3. Webhook
+## 3. Callback
 
-**Developers → Webhooks → Add endpoint**:
-
-- URL: `<APP_URL>/api/stripe/webhook`
-- Events: `checkout.session.completed`, `customer.subscription.created`,
-  `customer.subscription.updated`, `customer.subscription.deleted`,
-  `invoice.paid`
-
-Copy its **Signing secret** into `STRIPE_WEBHOOK_SECRET`, then redeploy.
-Test mode and live mode have separate endpoints and secrets.
+Nothing to set: every payment tells Barion its callback URL
+(`<APP_URL>/api/barion/callback`). `APP_URL` must be the real address.
 
 ## 4. Invoices
 
-Every payment needs a Hungarian invoice. Until Billingo is automated:
-**/admin → Előfizetések → Fizetések** lists each payment with the buyer's
-name, address and tax number (Stripe Checkout asks for them). Issue the
-invoice in Billingo (AAM), type its number next to the payment, and press
-**Számlázva**.
+Every payment needs a Hungarian invoice; Barion doesn't issue it. Until
+Billingo is automated: **/admin → Előfizetések → Fizetések** lists each
+payment with the buyer's name, address and tax number (asked on /billing
+before paying). Issue the invoice in Billingo (AAM), type its number next to
+the payment, and press **Számlázva**.
 
 ## Day to day
 
 - **Change the price or AI caps**: /admin → Előfizetések → Csomag. New
-  subscriptions get the new price; running ones keep theirs.
+  subscriptions pay the new price at once, running ones from their next period.
 - **Give someone free time**: /admin → Előfizetések → Munkaterületek
   hozzáférése → Pilot, or Próbaidő with a date.
-- **Seats** follow the team: when someone joins or leaves a paying office,
-  the subscription is updated and Stripe prorates the difference.
+- **Seats** follow the team: each period is charged for the members at that
+  moment; there is no charge in between.
+- **Earlier Stripe data**: the Stripe columns and payments stay in the
+  database; Flavio no longer uses Stripe.
