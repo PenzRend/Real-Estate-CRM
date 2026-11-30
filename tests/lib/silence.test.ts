@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { echoesHint, looksMadeUp, spokenText } from "@/lib/ai/silence";
+import { echoesHint, hintWithVocabulary, looksMadeUp, spokenText } from "@/lib/ai/silence";
 
 describe("looksMadeUp", () => {
   it("catches capitals and credit lines from silence", () => {
@@ -43,5 +43,21 @@ describe("echoesHint", () => {
   it("keeps what was really said, even with the same words", () => {
     expect(echoesHint("Beszéltem az ügyféllel, holnap jön a megtekintésre.", hint)).toBe(false);
     expect(echoesHint("Igen", hint)).toBe(false);
+  });
+});
+
+describe("hintWithVocabulary", () => {
+  it("appends the workspace's names once, skipping junk", () => {
+    const hint = hintWithVocabulary("Jegyzet.", ["Kiss Anna", "kiss anna", "Budaörs", null, "", "a@b.hu123", "XI. kerület"]);
+    expect(hint).toBe("Jegyzet. Nevek és helyek: Kiss Anna, Budaörs, XI. kerület.");
+  });
+  it("stays within the length limit and keeps the plain hint when there is nothing", () => {
+    expect(hintWithVocabulary("Jegyzet.", [])).toBe("Jegyzet.");
+    const long = hintWithVocabulary("Jegyzet.", Array.from({ length: 100 }, (_, i) => `Ügyfél Név${String.fromCharCode(65 + (i % 26))}${i}`), 100);
+    expect(long.length).toBeLessThan(140);
+  });
+  it("still recognises Whisper repeating the longer hint", () => {
+    const hint = hintWithVocabulary("Ingatlanos jegyzet.", ["Kiss Anna", "Budaörs"]);
+    expect(echoesHint("Nevek és helyek: Kiss Anna, Budaörs.", hint)).toBe(true);
   });
 });

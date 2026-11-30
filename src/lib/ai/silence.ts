@@ -52,3 +52,26 @@ export function echoesHint(text: string, hint: string): boolean {
   const said = words(text).join(" ");
   return said.length >= 8 && words(hint).join(" ").includes(said);
 }
+
+/**
+ * The hint with the workspace's own words appended (client names, towns,
+ * districts), so Whisper spells them as the agent does. Duplicates and odd
+ * entries are dropped; the whole hint stays short, as Whisper reads only its
+ * last couple of hundred tokens.
+ */
+export function hintWithVocabulary(hint: string, vocabulary: (string | null | undefined)[], maxChars = 380): string {
+  const seen = new Set<string>();
+  const kept: string[] = [];
+  let length = 0;
+  for (const raw of vocabulary) {
+    const word = (raw ?? "").replace(/\s+/g, " ").trim();
+    if (word.length < 2 || word.length > 60 || !/\p{L}/u.test(word) || /[@\d]{3,}/.test(word)) continue;
+    const key = word.toLowerCase();
+    if (seen.has(key)) continue;
+    if (length + word.length + 2 > maxChars) break;
+    seen.add(key);
+    kept.push(word);
+    length += word.length + 2;
+  }
+  return kept.length ? `${hint} Nevek és helyek: ${kept.join(", ")}.` : hint;
+}

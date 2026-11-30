@@ -162,7 +162,7 @@ export function VoiceDock() {
 
             {listening && (
               <>
-                <p className="text-[11px] leading-snug text-white/60">Mondd, mit csináljak – például „Mutasd Kiss Anna adatlapját” vagy „Írj fel egy feladatot holnap 10-re”.</p>
+                <p className="text-[11px] leading-snug text-white/60">Mondd, mit csináljak – például „Mutasd Kiss Anna adatlapját” vagy „Írj fel egy feladatot holnap 10-re”. Nyugodtan tarts szünetet; ha végeztél, nyomd meg a gombot.</p>
                 <button type="button" onClick={() => voice.stop()} className="h-9 rounded-full bg-white text-sm font-medium text-ink hover:bg-white/90">
                   Kész, mehet
                 </button>

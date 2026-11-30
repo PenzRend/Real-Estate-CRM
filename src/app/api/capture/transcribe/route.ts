@@ -2,7 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { AiError } from "@/lib/ai/extract";
 import { MAX_AUDIO_BYTES, transcribe } from "@/lib/ai/transcribe";
 import { aiLimitMessage, logAiUsage } from "@/lib/ai/usage";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, type CurrentUser } from "@/lib/auth";
+import { createClient } from "@/lib/supabase/server";
 
 /**
  * Voice memo → text. The audio is sent to the transcription provider and not
@@ -31,7 +32,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const { text, model } = await transcribe(audio);
+    const { text, model } = await transcribe(audio, await vocabulary(user));
     await logAiUsage(user, { status: "success", model });
     return NextResponse.json({ text });
   } catch (error) {
@@ -41,5 +42,20 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: error.userMessage }, { status: 502 });
     }
     throw error;
+  }
+}
+
+/** Names and places the agent is likely to say: recent clients first, then the listings' towns and districts. */
+async function vocabulary(user: CurrentUser): Promise<string[]> {
+  try {
+    const supabase = await createClient();
+    const org = user.organization.id;
+    const [clients, properties] = await Promise.all([
+      supabase.from("clients").select("full_name").eq("organization_id", org).order("updated_at", { ascending: false }).limit(25),
+      supabase.from("properties").select("city, district").eq("organization_id", org).order("updated_at", { ascending: false }).limit(25),
+    ]);
+    return [...(clients.data ?? []).map((c) => c.full_name), ...(properties.data ?? []).flatMap((p) => [p.district, p.city])].filter((w): w is string => !!w);
+  } catch {
+    return [];
   }
 }

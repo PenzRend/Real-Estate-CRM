@@ -61,13 +61,13 @@ export function VoiceRecorder({ onTranscript, disabled }: { onTranscript: (text:
     }
     let stream: MediaStream;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
     } catch {
       setError("Nincs hozzáférés a mikrofonhoz. Engedélyezd a böngésző beállításaiban.");
       return;
     }
     const chunks: Blob[] = [];
-    const rec = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+    const rec = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: 64_000 });
     rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
     rec.onstop = () => {
       stream.getTracks().forEach((t) => t.stop());

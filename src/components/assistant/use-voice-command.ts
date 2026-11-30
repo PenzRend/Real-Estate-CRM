@@ -2,13 +2,13 @@
 
 import { useEffect, useRef, useState } from "react";
 
-// Speak to the assistant: records until the agent stops talking (or taps
-// again), then turns the speech into text with the same service as
+// Speak to the assistant: records until the agent taps "Kész" (a pause to
+// think does not end it), then turns the speech into text with the same service as
 // "Rögzítés". The audio goes to the server only to be transcribed.
 
-const SILENCE_MS = 1500;
-const NOTHING_SAID_MS = 8000;
-const MAX_MS = 60_000;
+/** Nothing said at all for this long: the mic was opened by mistake. */
+const NOTHING_SAID_MS = 20_000;
+const MAX_MS = 5 * 60_000;
 const LOUD = 0.035;
 /** Loud ticks (100 ms each) before it counts as speech, so a click or a breath does not. */
 const SPOKEN_TICKS = 4;
@@ -64,13 +64,13 @@ export function useVoiceCommand(onText: (text: string) => void) {
     }
     let stream: MediaStream;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
     } catch {
       setError("Nincs hozzáférés a mikrofonhoz. Engedélyezd a böngésző beállításaiban.");
       return;
     }
     const chunks: Blob[] = [];
-    const rec = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+    const rec = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: 64_000 });
     const audio = new AudioContext();
     const analyser = audio.createAnalyser();
     analyser.fftSize = 1024;
@@ -79,9 +79,8 @@ export function useVoiceCommand(onText: (text: string) => void) {
     const began = Date.now();
     let heard = false;
     let loudTicks = 0;
-    let lastLoud = began;
 
-    // Stop when the agent has spoken and gone quiet, or never spoke, or talked a long time.
+    // Only the agent ends a recording; this stops one nobody spoke into, or a very long one.
     const tick = setInterval(() => {
       analyser.getByteTimeDomainData(samples);
       let sum = 0;
@@ -94,9 +93,8 @@ export function useVoiceCommand(onText: (text: string) => void) {
       if (rms > LOUD) {
         loudTicks++;
         if (loudTicks >= SPOKEN_TICKS) heard = true;
-        lastLoud = now;
       }
-      if ((heard && now - lastLoud > SILENCE_MS) || (!heard && now - began > NOTHING_SAID_MS) || now - began > MAX_MS) stop();
+      if ((!heard && now - began > NOTHING_SAID_MS) || now - began > MAX_MS) stop();
     }, 100);
 
     rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);

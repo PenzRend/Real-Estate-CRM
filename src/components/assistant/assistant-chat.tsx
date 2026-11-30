@@ -328,7 +328,7 @@ export function AssistantChat({ aiEnabled, compact = false, listenForVoice = fal
                     <span key={i} className="w-1 rounded-full bg-accent transition-[height] duration-100" style={{ height: `${Math.max(4, voice.level * 20 * k)}px` }} />
                   ))}
                 </span>
-                Hallgatlak… mondd, mit csináljak
+                Hallgatlak… ha végeztél, koppints a piros gombra
               </>
             ) : (
               <>
