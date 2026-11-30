@@ -143,3 +143,27 @@ export async function setPropertyStatusAction(id: string, status: string) {
   if (status === "active" && before && before.status !== "active") after(() => onEvent(user, { type: "listing_active", propertyId: id }));
   refresh();
 }
+
+/** The owner picked (or added) right on the listing's page, without opening the whole form. */
+export async function setPropertyOwnerAction(id: string, ownerId: unknown): Promise<{ ok: true } | { ok: false; error: string }> {
+  const user = await getCurrentUser();
+  if (typeof ownerId !== "string" || !/^[0-9a-f-]{36}$/i.test(ownerId)) return { ok: false, error: "Válassz tulajdonost." };
+  const supabase = await createClient();
+  // The owner must be a client of the same workspace (the foreign key alone would accept any).
+  const { data: owner } = await supabase.from("clients").select("id").eq("id", ownerId).eq("organization_id", user.organization.id).maybeSingle();
+  if (!owner) return { ok: false, error: "A kiválasztott tulajdonos nem található." };
+  const { data, error } = await supabase
+    .from("properties")
+    .update({ owner_client_id: ownerId })
+    .eq("id", id)
+    .eq("organization_id", user.organization.id)
+    .select("id")
+    .maybeSingle();
+  if (error) {
+    console.error("setPropertyOwnerAction failed", error.code);
+    return { ok: false, error: error.code === "23503" ? "A kiválasztott tulajdonos nem található." : SAVE_FAILED };
+  }
+  if (!data) return { ok: false, error: "Ez az ingatlan nem található, vagy nincs jogosultságod módosítani." };
+  refresh();
+  return { ok: true };
+}

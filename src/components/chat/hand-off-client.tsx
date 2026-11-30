@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowRightLeft, Check, Loader2 } from "lucide-react";
+import Link from "next/link";
 import { useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { handOffClientAction } from "@/app/(app)/clients/handoff-actions";
@@ -81,7 +82,12 @@ export function HandOffClient({ clientId, name }: { clientId: string; name: stri
                       </button>
                     ))}
                     {colleagues && !colleagues.length && (
-                      <p className="text-sm text-muted">Még nincs kollégád a munkaterületen – meghívni a Beállításokban tudod.</p>
+                      <p className="text-sm text-muted">
+                        Még nincs kollégád a munkaterületen.{" "}
+                        <Link href="/settings#csapat" className="font-medium text-ink underline">
+                          Kollégák meghívása
+                        </Link>
+                      </p>
                     )}
                   </div>
                   <textarea

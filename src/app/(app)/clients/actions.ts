@@ -200,3 +200,27 @@ export async function setClientStatusAction(id: string, status: unknown): Promis
   refresh();
   return { ok: true };
 }
+
+const clientEmail = z.email("Érvénytelen e-mail-cím.").max(320);
+
+/** A missing e-mail address, added right where it was needed (a reminder, an invite, an offer). */
+export async function setClientEmailAction(id: string, email: unknown): Promise<QuickEditResult> {
+  const user = await getCurrentUser();
+  const parsed = clientEmail.safeParse(typeof email === "string" ? email.trim() : email);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("clients")
+    .update({ email: parsed.data })
+    .eq("id", id)
+    .eq("organization_id", user.organization.id)
+    .select("id")
+    .maybeSingle();
+  if (error) {
+    console.error("setClientEmailAction failed", error.code);
+    return { ok: false, error: SAVE_FAILED };
+  }
+  if (!data) return { ok: false, error: "Ez az ügyfél nem található, vagy nincs jogosultságod módosítani." };
+  refresh();
+  return { ok: true };
+}

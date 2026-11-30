@@ -1,12 +1,15 @@
 "use client";
 
 import { Check, CircleAlert, Loader2, Send, Sparkles, X } from "lucide-react";
+import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { offerTaskAction, prepareOfferAction, sendOfferAction, type OfferPrep } from "@/app/(app)/matches/offer-actions";
+import { AddClientEmail } from "@/components/crm/add-client-email";
 import { MatchCategoryBadge } from "@/components/crm/match-parts";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/form";
 import { cn } from "@/lib/cn";
+import { permissionHref } from "@/lib/mail/provider";
 import type { MatchCategory } from "@/lib/matching/match";
 
 type Candidate = { id: string; name: string; category: MatchCategory };
@@ -27,6 +30,7 @@ type Item = Candidate & {
  */
 export function BulkOffer({ propertyId, candidates, autoOpen = false }: { propertyId: string; candidates: Candidate[]; autoOpen?: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const pathname = usePathname();
   const [items, setItems] = useState<Item[]>([]);
   const [phase, setPhase] = useState<"pick" | "drafting" | "review" | "sending" | "done">("pick");
   const [senderId, setSenderId] = useState<string | null>(null);
@@ -83,7 +87,8 @@ export function BulkOffer({ propertyId, candidates, autoOpen = false }: { proper
     setPhase("done");
   }
 
-  const senders = items.find((i) => i.draft)?.draft?.senders.filter((s) => s.canSend) ?? [];
+  const allSenders = items.find((i) => i.draft)?.draft?.senders ?? [];
+  const senders = allSenders.filter((s) => s.canSend);
   const sendable = items.filter((i) => i.include && i.state === "ready");
   const busy = phase === "drafting" || phase === "sending";
 
@@ -153,6 +158,9 @@ export function BulkOffer({ propertyId, candidates, autoOpen = false }: { proper
                   </button>
                   <MatchCategoryBadge category={i.category} />
                 </div>
+                {phase === "review" && i.state === "ready" && i.draft && !i.draft.to.trim() && (
+                  <AddClientEmail clientId={i.id} name={i.name} className="max-w-md pl-7" onSaved={(email) => patch(i.id, { draft: { ...i.draft!, to: email } })} />
+                )}
                 {i.open && i.draft && phase === "review" && (
                   <div className="flex flex-col gap-2 pl-7">
                     <Input value={i.draft.subject} onChange={(e) => patch(i.id, { draft: { ...i.draft!, subject: e.target.value } })} aria-label="Tárgy" className="h-9 text-sm" />
@@ -188,7 +196,14 @@ export function BulkOffer({ propertyId, candidates, autoOpen = false }: { proper
                     ))}
                   </Select>
                 )}
-                {!senders.length && <p className="text-xs text-warning">A küldéshez engedélyezd a küldést a Levelek oldalon; addig a levelek feladatként maradnak meg.</p>}
+                {!senders.length && (
+                  <p className="text-xs text-warning">
+                    {allSenders.length ? "A küldéshez engedélyezd a küldést a postafiókodból." : "A küldéshez kösd be a postafiókodat."}{" "}
+                    <a href={allSenders.length ? permissionHref("send", pathname, allSenders[0].id) : "/inbox"} className="font-medium underline">
+                      {allSenders.length ? "Küldés engedélyezése" : "Postafiók bekötése"}
+                    </a>
+                  </p>
+                )}
               </>
             )}
             {phase === "sending" && (

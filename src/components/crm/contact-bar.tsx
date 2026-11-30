@@ -1,6 +1,7 @@
 "use client";
 
-import { Check, Loader2, Mail, MessageCircle, MessageSquare, MessageSquareText, Phone, X } from "lucide-react";
+import { Check, Loader2, Mail, MessageCircle, MessageSquare, MessageSquareText, Phone, Plus, X } from "lucide-react";
+import Link from "next/link";
 import { useState, useTransition } from "react";
 import { logCallAction } from "@/app/(app)/clients/contact-actions";
 import { Button } from "@/components/ui/button";
@@ -50,7 +51,13 @@ export function ContactBar({ clientId, phone, email, clientName = "", agentName 
   const [error, setError] = useState<string | null>(null);
   const [saving, start] = useTransition();
 
-  if (!links && !email) return null;
+  // Nothing to reach the client on yet: the way to add it, not an empty space.
+  if (!links && !email)
+    return (
+      <Link href={`/clients/${clientId}/edit#phone`} className="inline-flex w-fit items-center gap-1.5 text-sm font-medium text-muted hover:text-ink">
+        <Plus className="size-4" /> Telefonszám / e-mail hozzáadása
+      </Link>
+    );
 
   const ask = (channel: Channel) => {
     setAsking(channel);

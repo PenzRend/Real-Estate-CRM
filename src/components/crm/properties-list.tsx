@@ -1,4 +1,4 @@
-import { Building2, Plus, Search, SlidersHorizontal } from "lucide-react";
+import { Building2, Download, Plus, Search, SlidersHorizontal } from "lucide-react";
 import Form from "next/form";
 import Link from "next/link";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -150,9 +150,14 @@ export function PropertiesTable({
             title="Még nincs ingatlanod"
             description="Vidd fel az első ingatlanodat, és Flavio megmutatja, mely ügyfeleid keresnek hasonlót."
             action={
-              <ButtonLink href="/properties/new">
-                <Plus /> Új ingatlan
-              </ButtonLink>
+              <div className="flex flex-wrap justify-center gap-2">
+                <ButtonLink href="/properties/new">
+                  <Plus /> Új ingatlan
+                </ButtonLink>
+                <ButtonLink href="/properties/import/table" variant="secondary">
+                  <Download /> Importálás
+                </ButtonLink>
+              </div>
             }
           />
         )}

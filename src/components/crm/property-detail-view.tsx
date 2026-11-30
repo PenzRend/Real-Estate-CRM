@@ -1,4 +1,4 @@
-import { Archive, Check, ChevronLeft, ExternalLink, Eye, MapPin, Minus, Pencil, PlayCircle, UserRound } from "lucide-react";
+import { Archive, Check, ChevronLeft, ExternalLink, Eye, MapPin, Minus, Pencil, PlayCircle, Plus, UserRound } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Badge, PropertyStatusBadge } from "@/components/ui/badge";
@@ -54,6 +54,7 @@ export function PropertyDetailView({
   descriptionAction,
   mediaCount,
   tab,
+  ownerPicker,
 }: {
   property: PropertyDetail;
   /** Price per m² against comparable properties. */
@@ -77,6 +78,8 @@ export function PropertyDetailView({
   mediaCount?: number;
   /** The tab to open (?tab=…). */
   tab?: string | null;
+  /** No owner yet: the picker to set one in place. */
+  ownerPicker?: ReactNode;
 }) {
   const location = [p.postal_code, p.city, p.district].filter(Boolean).join(" ");
   const videoLinks = Array.isArray(p.features?.video_links) ? p.features.video_links.filter((v) => typeof v === "string" && v.startsWith("https://")) : [];
@@ -202,7 +205,14 @@ export function PropertyDetailView({
                         <span className="text-sm font-medium text-ink">{p.owner.name}</span>
                       </Link>
                     ) : (
-                      <p className="px-5 py-4 text-sm text-muted">Nincs megadva. A szerkesztésnél választhatsz az ügyfeleid közül.</p>
+                      (ownerPicker ?? (
+                        <div className="flex flex-col items-start gap-3 px-5 py-4">
+                          <p className="text-sm text-muted">Nincs megadva.</p>
+                          <ButtonLink href={`/properties/${p.id}/edit#owner_client_id`} variant="secondary" size="sm">
+                            <UserRound /> Tulajdonos megadása
+                          </ButtonLink>
+                        </div>
+                      ))
                     )}
                   </Card>
 
@@ -326,7 +336,15 @@ export function PropertyDetailView({
                       })}
                     </ul>
                   ) : (
-                    <EmptyState icon={Eye} title="Még nincs rögzített előzmény" />
+                    <EmptyState
+                      icon={Eye}
+                      title="Még nincs rögzített előzmény"
+                      action={
+                        <ButtonLink href={`/interactions/new?property=${p.id}`} variant="secondary" size="sm">
+                          <Plus /> Jegyzet / hívás rögzítése
+                        </ButtonLink>
+                      }
+                    />
                   )}
                 </Card>
               </>

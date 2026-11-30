@@ -81,8 +81,19 @@ export function ContractReview({ draft, documentUrl }: { draft: DraftView; docum
     setExtra((e) => ({ ...e, [key]: v }));
     setDirty(true);
   };
-  const missingLabels = useMemo(() => draft.fields.filter((f) => missing.includes(f.key)).map((f) => f.label), [draft.fields, missing]);
+  const missingFields = useMemo(() => draft.fields.filter((f) => missing.includes(f.key)), [draft.fields, missing]);
   const errors = checks.filter((c) => c.level === "error");
+  // Said next to the disabled approve buttons, not only in a tooltip.
+  const blocked = missing.length
+    ? `Még ${missing.length} adat hiányzik a jóváhagyáshoz.`
+    : errors.length
+      ? "Előbb javítsd a pirossal jelölt hibát."
+      : null;
+  const goTo = (key: string) => {
+    const el = document.getElementById(`cf-${key}`);
+    el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    el?.focus({ preventScroll: true });
+  };
 
   const save = (then?: () => void) =>
     startSave(async () => {
@@ -117,9 +128,21 @@ export function ContractReview({ draft, documentUrl }: { draft: DraftView; docum
             {draft.status === "approved" && !dirty ? <Badge tone="success">Jóváhagyva</Badge> : <Badge tone="warning">Felülvizsgálatra vár</Badge>}
             {draft.origin === "auto" && <Badge tone="accent">Automatikusan készült</Badge>}
           </div>
-          {missingLabels.length ? (
+          {missingFields.length ? (
             <p className="mt-3 flex items-start gap-2 text-sm text-warning">
-              <CircleAlert className="mt-0.5 size-4 shrink-0" /> Még {missingLabels.length} adat hiányzik: {missingLabels.join(", ")}.
+              <CircleAlert className="mt-0.5 size-4 shrink-0" />
+              <span>
+                Még {missingFields.length} adat hiányzik:{" "}
+                {missingFields.map((f, i) => (
+                  <span key={f.key}>
+                    {i > 0 && ", "}
+                    <button type="button" onClick={() => goTo(f.key)} className="font-medium underline underline-offset-2 hover:text-ink">
+                      {f.label}
+                    </button>
+                  </span>
+                ))}
+                .
+              </span>
             </p>
           ) : (
             <p className="mt-3 flex items-center gap-2 text-sm text-success">
@@ -175,7 +198,7 @@ export function ContractReview({ draft, documentUrl }: { draft: DraftView; docum
                         {fromRecord && <span className="text-[10px] text-subtle">a rekordból</span>}
                       </span>
                       {f.options ? (
-                        <select value={v} onChange={(e) => set(f.key, e.target.value)} className={cn("h-9 rounded-xl border bg-background px-2 text-sm text-ink", gap ? "border-warning" : "border-border")}>
+                        <select id={`cf-${f.key}`} value={v} onChange={(e) => set(f.key, e.target.value)} className={cn("h-9 rounded-xl border bg-background px-2 text-sm text-ink", gap ? "border-warning" : "border-border")}>
                           <option value="">Válassz…</option>
                           {f.options.map((o) => (
                             <option key={o} value={o}>
@@ -185,6 +208,7 @@ export function ContractReview({ draft, documentUrl }: { draft: DraftView; docum
                         </select>
                       ) : (
                         <input
+                          id={`cf-${f.key}`}
                           value={v}
                           onChange={(e) => set(f.key, e.target.value)}
                           className={cn("h-9 rounded-xl border bg-background px-3 text-sm text-ink focus:border-ink focus:outline-none", gap ? "border-warning bg-warning-soft/30" : "border-border")}
@@ -255,7 +279,16 @@ export function ContractReview({ draft, documentUrl }: { draft: DraftView; docum
             </a>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {blocked && !(draft.status === "approved" && !dirty) && (
+            <button
+              type="button"
+              onClick={() => (missingFields[0] ? goTo(missingFields[0].key) : undefined)}
+              className="text-left text-xs text-warning hover:underline"
+            >
+              {blocked}
+            </button>
+          )}
           <Button variant="secondary" onClick={() => save()} disabled={saving || !dirty}>
             {saving ? <Loader2 className="animate-spin" /> : <Save />} Mentés
           </Button>

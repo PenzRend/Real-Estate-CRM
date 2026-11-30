@@ -1,4 +1,4 @@
-import { Archive, ChevronLeft, Mic, Pencil, Phone, Sparkles } from "lucide-react";
+import { Archive, ChevronLeft, Mic, Pencil, Phone, Plus, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { ClientContactPanel } from "./client-contact-panel";
 import { ContactBar } from "./contact-bar";
@@ -173,7 +173,15 @@ export function ClientDetailView({
                         })}
                       </ol>
                     ) : (
-                      <EmptyState icon={Phone} title="Még nincs rögzített előzmény" />
+                      <EmptyState
+                        icon={Phone}
+                        title="Még nincs rögzített előzmény"
+                        action={
+                          <ButtonLink href={`/interactions/new?client=${client.id}`} variant="secondary" size="sm">
+                            <Plus /> Jegyzet / hívás rögzítése
+                          </ButtonLink>
+                        }
+                      />
                     )}
                   </Card>
                 </div>

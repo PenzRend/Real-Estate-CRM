@@ -95,9 +95,21 @@ export async function sendOfferAction(propertyId: string, clientId: string, inpu
   );
   if (r.ok) {
     await markOffered(user.organization.id, propertyId, clientId);
+    // The client had no email and the agent typed one: keep it on the client, so it isn't asked again.
+    if (!n.clientEmail) await rememberEmail(user.organization.id, clientId, parsed.data.to);
     refresh();
   }
   return r;
+}
+
+/** Saves a typed address on a client that has none (one address only; a list is ambiguous). */
+async function rememberEmail(organizationId: string, clientId: string, to: string) {
+  const addresses = to.split(/[,;]/).map((a) => a.trim()).filter(Boolean);
+  const email = addresses.length === 1 ? z.email().max(320).safeParse(addresses[0]) : null;
+  if (!email?.success) return;
+  const supabase = await createClient();
+  const { error } = await supabase.from("clients").update({ email: email.data }).eq("id", clientId).eq("organization_id", organizationId).is("email", null);
+  if (error) console.error("remember offer email failed", error.code);
 }
 
 /** Sent outside the CRM (copied or opened in Gmail): keep the old "Ajánlani" task so it isn't forgotten. */

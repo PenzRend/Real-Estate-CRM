@@ -110,11 +110,11 @@ export function DealOutcome({ dealId, status }: { dealId: string; status: DealSt
         <X /> Meghiúsult
       </Button>
       <dialog ref={dialog} className="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-3xl border border-border bg-background p-0 text-text shadow-float backdrop:bg-ink/30" aria-label="Ügylet meghiúsult">
-        <form action={action} className="flex flex-col gap-4 p-6">
+        <form action={action} key={JSON.stringify(state.values ?? null)} className="flex flex-col gap-4 p-6">
           <h2 className="text-xl">Meghiúsult az ügylet?</h2>
           <p className="text-sm text-muted">Az ingatlan újra aktív lesz (ha nincs rajta másik folyamatban lévő ügylet), a határidős feladatok lezárulnak. Később újranyithatod.</p>
           <Field label="Mi történt? (nem kötelező)" htmlFor="lose-reason">
-            <Input id="lose-reason" name="reason" maxLength={500} placeholder="Pl. nem kapott hitelt" />
+            <Input id="lose-reason" name="reason" maxLength={500} placeholder="Pl. nem kapott hitelt" defaultValue={state.values?.reason} />
           </Field>
           {state.error && <p className="text-sm text-danger">{state.error}</p>}
           <div className="flex gap-2">
@@ -181,15 +181,15 @@ export function OffersList({ dealId, offers, currency, open }: { dealId: string;
         </ul>
       )}
       {open && (
-        <form ref={form} action={action} className={cn("reveal flex flex-wrap items-end gap-2 px-5 py-4", offers.length > 0 && "border-t border-border")}>
+        <form ref={form} action={action} key={JSON.stringify(state.values ?? null)} className={cn("reveal flex flex-wrap items-end gap-2 px-5 py-4", offers.length > 0 && "border-t border-border")}>
           <div className="w-36">
             <Field label="Összeg" htmlFor="offer-amount">
-              <Input id="offer-amount" name="amount" inputMode="decimal" placeholder="78M" required className="h-10" />
+              <Input id="offer-amount" name="amount" inputMode="decimal" placeholder="78M" required className="h-10" defaultValue={state.values?.amount} />
             </Field>
           </div>
           <div className="w-40">
             <Field label="Ki tette?" htmlFor="offer-by">
-              <Select id="offer-by" name="madeBy" defaultValue={offers[0]?.madeBy === "buyer" ? "seller" : "buyer"} className="h-10">
+              <Select id="offer-by" name="madeBy" defaultValue={state.values?.madeBy ?? (offers[0]?.madeBy === "buyer" ? "seller" : "buyer")} className="h-10">
                 <option value="buyer">Vevő</option>
                 <option value="seller">Eladó (ellenajánlat)</option>
               </Select>
@@ -197,7 +197,7 @@ export function OffersList({ dealId, offers, currency, open }: { dealId: string;
           </div>
           <div className="min-w-40 flex-1">
             <Field label="Megjegyzés" htmlFor="offer-note">
-              <Input id="offer-note" name="note" maxLength={1000} className="h-10" placeholder="Pl. bútorokkal együtt" />
+              <Input id="offer-note" name="note" maxLength={1000} className="h-10" placeholder="Pl. bútorokkal együtt" defaultValue={state.values?.note} />
             </Field>
           </div>
           <Button type="submit" size="sm" className="h-10" disabled={pending}>
@@ -252,18 +252,18 @@ export function PartiesList({ dealId, parties }: { dealId: string; parties: Deal
         </ul>
       )}
       {adding ? (
-        <form action={action} className={cn("grid grid-cols-2 gap-2 px-5 py-4", parties.length > 0 && "border-t border-border")}>
-          <Select name="role" defaultValue="lawyer" aria-label="Szerep" className="h-10">
+        <form action={action} key={JSON.stringify(state.values ?? null)} className={cn("grid grid-cols-2 gap-2 px-5 py-4", parties.length > 0 && "border-t border-border")}>
+          <Select name="role" defaultValue={state.values?.role ?? "lawyer"} aria-label="Szerep" className="h-10">
             {Object.entries(partyRoleLabels).map(([v, l]) => (
               <option key={v} value={v}>
                 {l}
               </option>
             ))}
           </Select>
-          <Input name="name" required maxLength={200} placeholder="Név / iroda" aria-label="Név" className="h-10" />
-          <Input name="phone" maxLength={50} placeholder="Telefon" aria-label="Telefon" className="h-10" inputMode="tel" />
-          <Input name="email" type="email" maxLength={320} placeholder="E-mail" aria-label="E-mail" className="h-10" />
-          <Input name="note" maxLength={500} placeholder="Megjegyzés (pl. ügyintéző)" aria-label="Megjegyzés" className="col-span-2 h-10" />
+          <Input name="name" required maxLength={200} placeholder="Név / iroda" aria-label="Név" className="h-10" defaultValue={state.values?.name} />
+          <Input name="phone" maxLength={50} placeholder="Telefon" aria-label="Telefon" className="h-10" inputMode="tel" defaultValue={state.values?.phone} />
+          <Input name="email" type="email" maxLength={320} placeholder="E-mail" aria-label="E-mail" className="h-10" defaultValue={state.values?.email} />
+          <Input name="note" maxLength={500} placeholder="Megjegyzés (pl. ügyintéző)" aria-label="Megjegyzés" className="col-span-2 h-10" defaultValue={state.values?.note} />
           {state.error && <p className="col-span-2 text-xs text-danger">{state.error}</p>}
           <div className="col-span-2 flex gap-2">
             <Button type="submit" size="sm" disabled={pending}>

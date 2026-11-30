@@ -2,6 +2,7 @@ import { PlugZap, Zap } from "lucide-react";
 import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import { AllMailToolbar } from "@/components/mail/all-mail-toolbar";
+import { FeedbackButton } from "@/components/app-shell/feedback-button";
 import { ConnectCard } from "@/components/mail/connect-card";
 import { MailboxBar } from "@/components/mail/mailbox-bar";
 import { buttonClasses } from "@/components/ui/button";
@@ -28,7 +29,9 @@ async function MailShell({ children }: { children: ReactNode }) {
         {children}
         <div className="flex items-start gap-3 rounded-2xl border border-warning/25 bg-warning-soft px-5 py-4 text-sm text-warning">
           <PlugZap className="mt-0.5 size-4 shrink-0" />
-          <p>A postafiók-kapcsolat most nem érhető el. Jelezd nekünk a Visszajelzés gombbal, és beállítjuk.</p>
+          <p>
+            A postafiók-kapcsolat most nem érhető el. <FeedbackButton inline="Írj nekünk" />, és beállítjuk.
+          </p>
         </div>
       </>
     );

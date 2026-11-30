@@ -97,7 +97,14 @@ export function ShareToChat({ kind, id, title }: { kind: "client" | "property" |
                     {to === o.peer && <Check className="size-4 text-accent" />}
                   </label>
                 ))}
-                {targets && !targets.colleagues.length && <p className="px-3 pt-1 text-xs text-muted">Még nincs kollégád a munkaterületen – meghívni a Beállításokban tudod.</p>}
+                {targets && !targets.colleagues.length && (
+                  <p className="px-3 pt-1 text-xs text-muted">
+                    Még nincs kollégád a munkaterületen.{" "}
+                    <Link href="/settings#csapat" className="font-medium text-ink underline">
+                      Kollégák meghívása
+                    </Link>
+                  </p>
+                )}
               </fieldset>
               <textarea
                 value={note}

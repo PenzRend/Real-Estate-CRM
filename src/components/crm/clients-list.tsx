@@ -1,4 +1,4 @@
-import { Plus, Search, SlidersHorizontal, Users } from "lucide-react";
+import { Download, Plus, Search, SlidersHorizontal, Users } from "lucide-react";
 import Form from "next/form";
 import Link from "next/link";
 import { ClientStatusBadge } from "@/components/ui/badge";
@@ -148,9 +148,14 @@ export function ClientsTable({
             title="Még nincs ügyfeled"
             description="Add hozzá az első ügyfelet, vagy rögzíts egy hívást, és az AI kitölti helyetted az adatokat."
             action={
-              <ButtonLink href="/clients/new">
-                <Plus /> Új ügyfél
-              </ButtonLink>
+              <div className="flex flex-wrap justify-center gap-2">
+                <ButtonLink href="/clients/new">
+                  <Plus /> Új ügyfél
+                </ButtonLink>
+                <ButtonLink href="/clients/import" variant="secondary">
+                  <Download /> Importálás
+                </ButtonLink>
+              </div>
             }
           />
         )}

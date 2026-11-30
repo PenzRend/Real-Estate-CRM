@@ -1,6 +1,9 @@
-import { Building2, Search, UserRound } from "lucide-react";
+import { Building2, CircleCheck, Search, UserRound } from "lucide-react";
 import Link from "next/link";
+import { setPropertyStatusAction } from "@/app/(app)/properties/actions";
+import { buttonClasses } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
+import { FormSubmit } from "@/components/ui/form-submit";
 import { EmptyState } from "@/components/ui/page";
 import type { ClientMatch, PropertyMatch } from "@/lib/db/matches";
 import { formatArea, formatPriceShort } from "@/lib/i18n/format";
@@ -55,6 +58,13 @@ export function PropertyMatchesCard({ clientId, matches, hasRequirements }: { cl
               ? "Amint felveszel egy illő ingatlant, itt és az áttekintőn is megjelenik."
               : "Költségkeret, helyszín vagy típus alapján mutatjuk az illő ingatlanokat."
           }
+          action={
+            hasRequirements ? undefined : (
+              <Link href={`/clients/${clientId}/edit#budget_min`} className={buttonClasses("secondary", "sm")}>
+                <Search /> Keresés megadása
+              </Link>
+            )
+          }
         />
       )}
       {matches.length > 0 && <Explainer />}
@@ -69,6 +79,7 @@ export function ClientMatchesCard({
   active,
   justAdded = false,
   draftMatches = 0,
+  draft = false,
 }: {
   propertyId: string;
   matches: ClientMatch[];
@@ -76,6 +87,8 @@ export function ClientMatchesCard({
   justAdded?: boolean;
   /** For a draft: how many clients it would suit once active. */
   draftMatches?: number;
+  /** A draft can be made active right here; sold or reserved ones are changed on purpose, at the status label. */
+  draft?: boolean;
 }) {
   // Buyers not yet offered this listing (and not dismissed): the bulk offer's candidates.
   const candidates = matches.filter((m) => !m.decision).map((m) => ({ id: m.client.id, name: m.client.full_name, category: m.match.category }));
@@ -113,8 +126,17 @@ export function ClientMatchesCard({
             active
               ? "Az ügyfelek keresési igényei alapján nézzük: ár, helyszín, típus."
               : draftMatches
-                ? "Állítsd a státuszt Aktívra (fent, a címke), és egy kattintással mindegyiküknek elküldheted, személyre szabott levélben."
+                ? "Állítsd Aktívra, és egy kattintással mindegyiküknek elküldheted, személyre szabott levélben."
                 : "Állítsd a státuszt Aktívra, és megmutatjuk, kinek ajánlhatod."
+          }
+          action={
+            !draft ? undefined : (
+              <form action={setPropertyStatusAction.bind(null, propertyId, "active")}>
+                <FormSubmit className={buttonClasses("primary", "sm")}>
+                  <CircleCheck /> Aktívra állítom
+                </FormSubmit>
+              </form>
+            )
           }
         />
       )}

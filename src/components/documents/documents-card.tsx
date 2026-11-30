@@ -1,12 +1,14 @@
 "use client";
 
 import { Check, CircleDashed, Clock, FileText, Loader2, Mail, Minus, Paperclip, Trash2, Upload } from "lucide-react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { addDocumentAction, deleteDocumentAction, requestDocumentsAction, setDocumentMarkAction } from "@/app/(app)/properties/document-actions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
+import { AddClientEmail } from "@/components/crm/add-client-email";
 import { actionFailed } from "@/lib/action-failed";
 import { cn } from "@/lib/cn";
 import { askable, checklist, progress, type ChecklistItem, type DocumentRow } from "@/lib/documents/checklist";
@@ -135,7 +137,18 @@ function Item({ item, propertyId, organizationId }: { item: ChecklistItem; prope
  * what was asked of the owner. Upload with one click (PDF or a photo of the
  * page); "Hiányzók bekérése" emails the owner a list from the agent's mailbox.
  */
-export function DocumentsCard({ propertyId, organizationId, rows, hasOwnerEmail }: { propertyId: string; organizationId: string; rows: DocumentRow[]; hasOwnerEmail: boolean }) {
+export function DocumentsCard({
+  propertyId,
+  organizationId,
+  rows,
+  owner,
+}: {
+  propertyId: string;
+  organizationId: string;
+  rows: DocumentRow[];
+  /** The listing's owner, who is asked for the missing papers. */
+  owner: { id: string; name: string; email: string | null } | null;
+}) {
   const items = checklist(rows);
   const p = progress(items);
   const toAsk = askable(items);
@@ -167,13 +180,23 @@ export function DocumentsCard({ propertyId, organizationId, rows, hasOwnerEmail 
       </ul>
       <div className="flex flex-col gap-2 border-t border-border px-5 py-3">
         {toAsk.length > 0 &&
-          (hasOwnerEmail ? (
+          (owner?.email ? (
             <Button size="sm" variant="secondary" className="w-fit" onClick={ask} disabled={asking}>
               {asking ? <Loader2 className="animate-spin" /> : <Mail />} Hiányzók bekérése a tulajdonostól ({toAsk.length})
             </Button>
+          ) : owner ? (
+            <div className="flex flex-col gap-1.5">
+              <p className="flex items-center gap-1.5 text-xs text-muted">
+                <FileText className="size-3.5" /> Add meg a tulajdonos e-mail-címét, és egy kattintással bekérheted tőle a hiányzókat.
+              </p>
+              <AddClientEmail clientId={owner.id} name={owner.name} className="max-w-md" />
+            </div>
           ) : (
-            <p className="flex items-center gap-1.5 text-xs text-muted">
-              <FileText className="size-3.5" /> Ha a tulajdonosnak van e-mail-címe, egy kattintással bekérheted tőle a hiányzókat.
+            <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
+              <FileText className="size-3.5" /> Nincs megadva tulajdonos, így tőle nem kérheted be a hiányzókat.
+              <Link href={`/properties/${propertyId}/edit#owner_client_id`} className="font-medium text-ink underline">
+                Tulajdonos megadása
+              </Link>
             </p>
           ))}
         {message && (

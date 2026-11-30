@@ -10,7 +10,18 @@ import { addOffer, addParty, answerOffer, createDeal, deleteOffer, deleteParty, 
 import { DEAL_STAGES, partyRoleLabels, type DealStage, type PartyRole } from "@/lib/deals/logic";
 import { parseHungarianNumber } from "@/lib/validation/common";
 
-export type FormState = { error?: string; ok?: boolean };
+export type FormState = {
+  error?: string;
+  ok?: boolean;
+  /** What the user typed, so the form keeps it after a failed submit. */
+  values?: Record<string, string>;
+};
+
+function submitted(form: FormData) {
+  const values: Record<string, string> = {};
+  for (const [key, value] of form.entries()) if (!key.startsWith("$") && typeof value === "string") values[key] = value;
+  return values;
+}
 
 /** "79M", "79 000 000", "" → number or null; NaN for nonsense. */
 function money(v: FormDataEntryValue | null): number | null {
@@ -23,13 +34,13 @@ const id = (v: FormDataEntryValue | null) => (isUuid(v) ? v : null);
 export async function createDealAction(_prev: FormState, form: FormData): Promise<FormState> {
   const user = await getCurrentUser();
   const propertyId = id(form.get("propertyId"));
-  if (!propertyId) return { error: "Válaszd ki az ingatlant." };
+  if (!propertyId) return { error: "Válaszd ki az ingatlant.", values: submitted(form) };
   const offer = money(form.get("offer"));
   const price = money(form.get("agreedPrice"));
   const percent = parseHungarianNumber(String(form.get("commissionPercent") ?? ""));
   const fixed = money(form.get("commissionAmount"));
   if ([offer, price, fixed].some((n) => Number.isNaN(n)) || (percent != null && (Number.isNaN(percent) || percent < 0 || percent > 100))) {
-    return { error: "Egy összeg nem értelmezhető. Írd így: 79 000 000 vagy 79M; a jutalék 0–100 %." };
+    return { error: "Egy összeg nem értelmezhető. Írd így: 79 000 000 vagy 79M; a jutalék 0–100 %.", values: submitted(form) };
   }
   const r = await createDeal(
     user,
@@ -45,7 +56,7 @@ export async function createDealAction(_prev: FormState, form: FormData): Promis
     },
     offer != null ? { amount: offer, madeBy: form.get("offerBy") === "seller" ? "seller" : "buyer" } : null,
   );
-  if (!r.ok) return { error: r.error };
+  if (!r.ok) return { error: r.error, values: submitted(form) };
   after(() => onEvent(user, { type: "deal_created", dealId: r.id }));
   redirect(`/deals/${r.id}`);
 }
@@ -98,7 +109,7 @@ export async function moveDealAction(dealId: string, stage: string): Promise<For
 export async function loseDealAction(dealId: string, _prev: FormState, form: FormData): Promise<FormState> {
   const user = await getCurrentUser();
   const r = await loseDeal(user, dealId, text(form.get("reason"), 500));
-  if (!r.ok) return { error: r.error };
+  if (!r.ok) return { error: r.error, values: submitted(form) };
   refresh();
   return { ok: true };
 }
@@ -112,7 +123,7 @@ export async function reopenDealAction(dealId: string) {
 export async function addOfferAction(dealId: string, _prev: FormState, form: FormData): Promise<FormState> {
   const user = await getCurrentUser();
   const amount = money(form.get("amount"));
-  if (amount == null || Number.isNaN(amount)) return { error: "Add meg az ajánlott összeget (pl. 79 000 000 vagy 79M)." };
+  if (amount == null || Number.isNaN(amount)) return { error: "Add meg az ajánlott összeget (pl. 79 000 000 vagy 79M).", values: submitted(form) };
   const madeOn = text(form.get("madeOn"), 10);
   const r = await addOffer(user, dealId, {
     amount,
@@ -120,7 +131,7 @@ export async function addOfferAction(dealId: string, _prev: FormState, form: For
     madeOn: madeOn && /^\d{4}-\d{2}-\d{2}$/.test(madeOn) ? madeOn : null,
     note: text(form.get("note"), 1000),
   });
-  if (!r.ok) return { error: r.error };
+  if (!r.ok) return { error: r.error, values: submitted(form) };
   refresh();
   return { ok: true };
 }
@@ -148,10 +159,10 @@ const partySchema = z.object({
 export async function addPartyAction(dealId: string, _prev: FormState, form: FormData): Promise<FormState> {
   const user = await getCurrentUser();
   const parsed = partySchema.safeParse(Object.fromEntries(form));
-  if (!parsed.success) return { error: "Add meg a nevet; az e-mail-cím legyen érvényes." };
+  if (!parsed.success) return { error: "Add meg a nevet; az e-mail-cím legyen érvényes.", values: submitted(form) };
   const p = parsed.data;
   const r = await addParty(user, dealId, { role: p.role, name: p.name, phone: p.phone || null, email: p.email || null, note: p.note || null });
-  if (!r.ok) return { error: r.error };
+  if (!r.ok) return { error: r.error, values: submitted(form) };
   refresh();
   return { ok: true };
 }

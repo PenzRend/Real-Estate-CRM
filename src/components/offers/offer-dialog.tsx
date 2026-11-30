@@ -1,6 +1,7 @@
 "use client";
 
-import { Check, ClipboardList, Copy, ExternalLink, Loader2, Send, ShieldCheck, Sparkles, X } from "lucide-react";
+import { Check, ClipboardList, Copy, ExternalLink, Loader2, Mail, Send, ShieldCheck, Sparkles, X } from "lucide-react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { offerTaskAction, prepareOfferAction, sendOfferAction, type OfferPrep } from "@/app/(app)/matches/offer-actions";
@@ -129,7 +130,7 @@ export function OfferDialog({ propertyId, clientId, onDone, onClose }: { propert
                 </Select>
               </Field>
             )}
-            <Field label="Címzett" htmlFor="offer-to" hint={prep.to ? undefined : "Az ügyfélnek nincs e-mail-címe a CRM-ben."}>
+            <Field label="Címzett" htmlFor="offer-to" hint={prep.to ? undefined : "Az ügyfélnek még nincs e-mail-címe. Írd be: küldéskor az ügyfélnél is elmentem."}>
               <Input id="offer-to" type="email" value={to} onChange={(e) => setTo(e.target.value)} className={field} />
             </Field>
             <Field label="Tárgy" htmlFor="offer-subject">
@@ -153,14 +154,18 @@ export function OfferDialog({ propertyId, clientId, onDone, onClose }: { propert
             <Button onClick={send} disabled={!ready || busy != null} title={ready ? undefined : "Add meg a címzettet, és töltsd ki a hiányzó részeket."}>
               {busy === "send" ? <Loader2 className="animate-spin" /> : <Send />} Küldés {prep && prep.senders.length < 2 && <span className="font-normal opacity-70">({mailbox.email})</span>}
             </Button>
+          ) : mailbox ? (
+            <a
+              href={permissionHref("send", pathname, mailbox.id)}
+              className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-5 text-sm font-medium text-white hover:bg-primary-hover"
+            >
+              <ShieldCheck className="size-4" /> Küldés engedélyezése
+            </a>
           ) : (
-            mailbox && (
-              <a
-                href={permissionHref("send", pathname, mailbox.id)}
-                className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-5 text-sm font-medium text-white hover:bg-primary-hover"
-              >
-                <ShieldCheck className="size-4" /> Küldés engedélyezése
-              </a>
+            prep && (
+              <Link href="/inbox" title="Kösd be a postafiókodat, és innen küldheted az ajánlatot." className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-5 text-sm font-medium text-white hover:bg-primary-hover">
+                <Mail className="size-4" /> Postafiók bekötése
+              </Link>
             )
           )}
           {prep && (

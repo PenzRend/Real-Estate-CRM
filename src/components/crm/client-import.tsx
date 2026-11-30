@@ -41,6 +41,9 @@ export function ClientImport() {
   const clients = useMemo(() => (table ? table.rows.slice(0, MAX_ROWS).map((r) => rowToClient(r, roles)) : []), [table, roles]);
   const valid = clients.filter((c): c is NonNullable<typeof c> => c != null);
   const hasName = roles.includes("name") || roles.includes("first_name") || roles.includes("last_name");
+  // Without a name column the phone or email stands in as the name (rowToClient); only no way to tell who it is blocks.
+  const hasContact = roles.includes("phone") || roles.includes("email");
+  const skipped = clients.length - valid.length;
 
   function save() {
     start(async () => {
@@ -188,13 +191,18 @@ export function ClientImport() {
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-muted">
             {valid.length} ügyfél
-            {clients.length - valid.length > 0 && ` · ${clients.length - valid.length} sor kimarad (nincs benne név, telefon vagy e-mail)`}. A már meglévőket kihagyom; üdvözlő levél nem megy ki nekik.
+            {skipped > 0 && ` · ${skipped} sor kimarad, mert se név, se telefonszám, se e-mail nincs benne`}. A már meglévőket kihagyom; üdvözlő levél nem megy ki nekik.
           </p>
-          <Button onClick={save} disabled={saving || !valid.length || !hasName}>
+          <Button onClick={save} disabled={saving || !valid.length || (!hasName && !hasContact)}>
             {saving ? <Loader2 className="animate-spin" /> : <Upload />} {valid.length} ügyfél átvétele
           </Button>
         </div>
-        {!hasName && <p className="mt-2 text-xs text-warning">Jelöld meg, melyik oszlopban van a név.</p>}
+        {!hasName &&
+          (hasContact ? (
+            <p className="mt-2 text-xs text-muted">Nincs név oszlop megjelölve: a telefonszám vagy az e-mail-cím lesz a neve, később átírhatod. Ha van név oszlop, jelöld meg fent.</p>
+          ) : (
+            <p className="mt-2 text-xs text-warning">Jelöld meg fent, melyik oszlopban van a név, a telefonszám vagy az e-mail-cím.</p>
+          ))}
       </section>
     </div>
   );

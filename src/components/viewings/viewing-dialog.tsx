@@ -1,10 +1,12 @@
 "use client";
 
 import { CalendarCheck, CalendarPlus, CheckCircle2, Loader2, MessageCircle, MessageSquare, Sparkles, TriangleAlert, X } from "lucide-react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { bookViewingAction, prepareBookingAction, updateViewingAction } from "@/app/(app)/viewings/actions";
 import { Button, buttonClasses } from "@/components/ui/button";
+import { AddClientEmail } from "@/components/crm/add-client-email";
 import { messageLinks } from "@/lib/contact";
 import { confirmationText } from "@/lib/viewings/reminder";
 import { Field, Input, Select, Textarea } from "@/components/ui/form";
@@ -12,7 +14,7 @@ import { formatDateTime } from "@/lib/i18n/format";
 import { utcToZonedLocal, zonedLocalToUtc } from "@/lib/i18n/timezone";
 import type { BookingPrep } from "@/lib/viewings/booking";
 import type { Viewing } from "@/lib/viewings/data";
-import { calendarMessages, DEFAULT_DURATION, DURATIONS, enableCalendarHref, type CalendarOutcome } from "@/lib/viewings/logic";
+import { calendarFix, calendarMessages, DEFAULT_DURATION, DURATIONS, enableCalendarHref, type CalendarOutcome } from "@/lib/viewings/logic";
 
 export type Booked = { startsAt: string; calendar: CalendarOutcome; clientId: string };
 
@@ -83,7 +85,14 @@ export function ViewingDialog(
     if (!locationEdited) setLocation(prep?.properties.find((x) => x.id === id)?.location ?? "");
   }
 
-  const clientEmail = prep?.client?.email ?? (newClient?.email.trim() || null) ?? prep?.clients.find((c) => c.id === clientId)?.email ?? null;
+  // An existing client without an email can get one right here (for the invite).
+  const existingClientId = prep?.client?.id ?? (clientId || null);
+  const [addedEmail, setAddedEmail] = useState<{ clientId: string; email: string } | null>(null);
+  const clientEmail =
+    prep?.client?.email ??
+    (newClient?.email.trim() || null) ??
+    prep?.clients.find((c) => c.id === clientId)?.email ??
+    (addedEmail && addedEmail.clientId === existingClientId ? addedEmail.email : null);
   const hasClient = Boolean(clientId || newClient?.full_name.trim());
 
   async function save() {
@@ -124,6 +133,8 @@ export function ViewingDialog(
   }
 
   const ready = Boolean(start) && (editing || (propertyId && hasClient));
+  // Said under the disabled button, so it is clear what is still needed.
+  const missing = [!editing && !hasClient && "ügyfél", !editing && !propertyId && "ingatlan", !start && "időpont"].filter(Boolean).join(", ");
 
   // Another of the agent's viewings overlapping the chosen time: a warning, not a block.
   const startUtc = start ? zonedLocalToUtc(start) : null;
@@ -143,6 +154,7 @@ export function ViewingDialog(
   const clientName = picked?.name ?? newClient?.full_name ?? "";
   const confirmLinks = done ? messageLinks(clientPhone, confirmationText({ clientName, startsAt: done.startsAt, place: location })) : null;
   const calendarNote = done ? calendarMessages[done.calendar] : null;
+  const fix = done ? calendarFix(done.calendar, pathname) : null;
 
   return (
     <dialog
@@ -172,9 +184,9 @@ export function ViewingDialog(
               <CheckCircle2 className="size-4 shrink-0" /> {editing ? "Módosítva" : "Lefoglalva"}: {formatDateTime(done.startsAt)}
             </p>
             {calendarNote && <p className={done.calendar === "added" || done.calendar === "updated" ? "text-sm text-text" : "text-sm text-warning"}>{calendarNote}</p>}
-            {done.calendar === "needs_permission" && (
-              <a href={enableCalendarHref(pathname)} className="inline-flex w-fit items-center gap-1.5 text-sm font-medium text-ink underline-offset-2 hover:underline">
-                <CalendarPlus className="size-4" /> Naptár engedélyezése
+            {fix && (
+              <a href={fix.href} className="inline-flex w-fit items-center gap-1.5 text-sm font-medium text-ink underline-offset-2 hover:underline">
+                <CalendarPlus className="size-4" /> {fix.label}
               </a>
             )}
             {!editing && confirmLinks && (
@@ -362,9 +374,24 @@ export function ViewingDialog(
                       <span className="block text-xs text-muted">A meghívót a Google küldi el, módosításkor és lemondáskor is értesíti.</span>
                     </span>
                   </label>
+                  {toCalendar && !clientEmail && existingClientId && (
+                    <AddClientEmail
+                      clientId={existingClientId}
+                      className="pl-6"
+                      onSaved={(email) => {
+                        setAddedEmail({ clientId: existingClientId, email });
+                        setInvite(true);
+                      }}
+                    />
+                  )}
                 </div>
               ) : (
-                <p className="text-xs text-muted">Ha bekötöd a Gmailt vagy az Outlookot a Levelek oldalon, a megtekintések a naptáradba is bekerülhetnek.</p>
+                <p className="text-xs text-muted">
+                  Ha bekötöd a Gmailt vagy az Outlookot, a megtekintések a naptáradba is bekerülhetnek.{" "}
+                  <Link href="/inbox" className="font-medium text-ink underline">
+                    Postafiók bekötése
+                  </Link>
+                </p>
               ))}
 
             {error && (
@@ -379,6 +406,7 @@ export function ViewingDialog(
               <Button variant="ghost" onClick={() => dialog.current?.close()} disabled={busy} className="max-sm:hidden">
                 Mégse
               </Button>
+              {!ready && missing && <p className="mr-auto text-xs text-muted">Még kell: {missing}.</p>}
               <Button onClick={save} disabled={!ready || busy} className="max-sm:flex-1">
                 {busy ? <Loader2 className="animate-spin" /> : <CalendarCheck />} {editing ? "Mentés" : "Megtekintés foglalása"}
               </Button>

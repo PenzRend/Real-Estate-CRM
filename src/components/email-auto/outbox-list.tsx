@@ -9,6 +9,7 @@ import { useOneOpen } from "@/components/ui/one-open";
 import { toast } from "@/components/ui/toaster";
 import { actionFailed } from "@/lib/action-failed";
 import { cn } from "@/lib/cn";
+import { permissionHref } from "@/lib/mail/provider";
 import type { OutboxItem } from "@/lib/email-auto/outbox";
 
 const when = new Intl.DateTimeFormat("hu-HU", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Budapest" });
@@ -20,6 +21,14 @@ const statusBadge: Record<OutboxItem["status"], { tone: "warning" | "accent" | "
   cancelled: { tone: "neutral", label: "Visszavonva" },
 };
 
+/** A send error the agent can fix with a click: connect the mailbox, or allow sending. */
+function mailboxFix(error: string | null): { href: string; label: string } | null {
+  if (!error) return null;
+  if (/Nincs összekapcsolt postafiók|Kapcsold össze/i.test(error)) return { href: "/inbox", label: "Postafiók összekapcsolása" };
+  if (/engedélyez/i.test(error)) return { href: permissionHref("send", "/inbox/automation"), label: "Küldés engedélyezése" };
+  return null;
+}
+
 function Row({ item }: { item: OutboxItem }) {
   const { open, setOpen, ref } = useOneOpen<HTMLLIElement>(`outbox-${item.id}`, item.status === "awaiting_approval");
   const [subject, setSubject] = useState(item.subject);
@@ -28,6 +37,7 @@ function Row({ item }: { item: OutboxItem }) {
   const editable = item.status === "awaiting_approval" || item.status === "queued" || item.status === "failed";
   const edits = subject !== item.subject || body !== item.body ? { subject, body } : undefined;
   const b = statusBadge[item.status];
+  const fix = mailboxFix(item.error);
 
   return (
     <li ref={ref} className="px-5 py-4">
@@ -47,6 +57,11 @@ function Row({ item }: { item: OutboxItem }) {
           {item.error && <span className="mt-1 block text-xs text-danger">{item.error}</span>}
         </span>
       </button>
+      {fix && item.status === "failed" && (
+        <a href={fix.href} className="mt-1.5 ml-12 inline-flex text-xs font-medium text-ink underline">
+          {fix.label}
+        </a>
+      )}
       {open && (
         <div className="reveal mt-3 flex flex-col gap-2 rounded-2xl bg-surface p-3 sm:ml-12">
           <input value={subject} onChange={(e) => setSubject(e.target.value)} readOnly={!editable} aria-label="Tárgy" className="h-9 rounded-xl border border-border bg-background px-3 text-sm text-ink focus:border-ink focus:outline-none" />

@@ -7,11 +7,12 @@ import { useState } from "react";
 import { addToCalendarAction, cancelViewingAction, sendReminderAction } from "@/app/(app)/viewings/actions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { AddClientEmail } from "@/components/crm/add-client-email";
 import { Card, CardHeader } from "@/components/ui/card";
 import { cn } from "@/lib/cn";
 import { permissionHref } from "@/lib/mail/provider";
 import type { Viewing } from "@/lib/viewings/data";
-import { awaitingFeedback, calendarMessages, enableCalendarHref, outcomeLabels, statusLabels } from "@/lib/viewings/logic";
+import { awaitingFeedback, calendarFix, calendarMessages, enableCalendarHref, outcomeLabels, statusLabels, type CalendarOutcome } from "@/lib/viewings/logic";
 import { FeedbackDialog } from "./feedback-dialog";
 import { ViewingDialog } from "./viewing-dialog";
 
@@ -35,11 +36,14 @@ export function BookViewingButton({ clientId, propertyId, variant = "primary" }:
 /** One-off message after the Google Calendar consent round trip. */
 function CalendarNotice() {
   const params = useSearchParams();
+  const pathname = usePathname();
   const enabled = params.get("calendar_enabled");
   const refused = params.get("mail_error") === "calendar_scope";
   if (enabled == null && !refused) return null;
   const added = Number(enabled);
-  const problem = calendarMessages[params.get("calendar_problem") as keyof typeof calendarMessages] ?? null;
+  const outcome = params.get("calendar_problem") as CalendarOutcome | null;
+  const problem = (outcome && calendarMessages[outcome]) ?? null;
+  const fix = refused ? { href: enableCalendarHref(pathname), label: "Újra engedélyezem" } : problem ? calendarFix(outcome, pathname) : null;
   return (
     <p role="status" className={cn("mx-5 mt-4 rounded-xl px-3 py-2 text-sm", refused ? "bg-danger-soft text-danger" : problem ? "bg-warning-soft text-warning" : "bg-success-soft text-success")}>
       {refused
@@ -47,6 +51,14 @@ function CalendarNotice() {
         : problem
           ? `A naptár-engedély megvan, de ${added > 0 ? `csak ${added} megtekintés került be a naptáradba` : "a megtekintések nem kerültek be a naptáradba"}. ${problem}`
           : `A naptár engedélyezve.${added > 0 ? ` ${added} megtekintés bekerült a naptáradba.` : ""}`}
+      {fix && (
+        <>
+          {" "}
+          <a href={fix.href} className="font-medium underline">
+            {fix.label}
+          </a>
+        </>
+      )}
     </p>
   );
 }
@@ -68,10 +80,12 @@ function ViewingRow({
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [busy, setBusy] = useState<"calendar" | "cancel" | "remind" | null>(null);
   const [reminded, setReminded] = useState(Boolean(v.reminderSentAt));
-  const [message, setMessage] = useState<{ text: string; permission?: boolean } | null>(null);
+  const [message, setMessage] = useState<{ text: string; permission?: boolean; calendar?: CalendarOutcome } | null>(null);
+  const [addEmail, setAddEmail] = useState(false);
   const waiting = awaitingFeedback(v, now);
   const upcoming = v.status === "scheduled" && !waiting;
   const start = new Date(v.startsAt);
+  const fix = calendarFix(message?.calendar, pathname);
 
   async function toCalendar() {
     setBusy("calendar");
@@ -82,7 +96,7 @@ function ViewingRow({
       return;
     }
     const text = calendarMessages[r];
-    if (text) setMessage({ text });
+    if (text) setMessage({ text, calendar: r });
   }
 
   async function remind() {
@@ -101,7 +115,7 @@ function ViewingRow({
     setBusy(null);
     setConfirmCancel(false);
     if (!r.ok) setMessage({ text: r.error });
-    else if (r.calendar !== "skipped" && r.calendar !== "updated") setMessage({ text: calendarMessages[r.calendar] ?? "" });
+    else if (r.calendar !== "skipped" && r.calendar !== "updated") setMessage({ text: calendarMessages[r.calendar] ?? "", calendar: r.calendar });
   }
 
   return (
@@ -177,6 +191,16 @@ function ViewingRow({
                 {reminded ? "Emlékeztető elment" : "Emlékeztető"}
               </button>
             )}
+            {upcoming && !v.response && !v.client.email && !addEmail && (
+              <button
+                type="button"
+                onClick={() => setAddEmail(true)}
+                title="Az emlékeztetőhöz kell az ügyfél e-mail-címe."
+                className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-muted hover:bg-surface hover:text-ink"
+              >
+                <BellRing className="size-3.5" /> Emlékeztető (e-mail-cím kell)
+              </button>
+            )}
             {upcoming && (
               <button type="button" onClick={() => onOpen("edit")} className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-muted hover:bg-surface hover:text-ink">
                 <Pencil className="size-3.5" /> Módosítás
@@ -199,12 +223,18 @@ function ViewingRow({
             )}
           </div>
         )}
+        {addEmail && !v.client.email && <AddClientEmail clientId={v.client.id} name={v.client.name} onSaved={() => setAddEmail(false)} className="mt-1.5 max-w-sm" />}
         {message?.text && (
           <p className="text-xs text-warning">
             {message.text}{" "}
             {message.permission && (
               <a href={permissionHref("send", pathname)} className="font-medium underline">
                 Küldés engedélyezése
+              </a>
+            )}
+            {fix && (
+              <a href={fix.href} className="font-medium underline">
+                {fix.label}
               </a>
             )}
           </p>

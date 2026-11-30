@@ -1,12 +1,13 @@
 "use client";
 
-import { FileText, Loader2, Send, ShieldCheck } from "lucide-react";
+import { FileText, Loader2, Send, ShieldCheck, UserRound } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useOptimistic, useRef, useState, useTransition } from "react";
 import { draftReportAction, sendReportAction, setWeeklyReportAction } from "@/app/(app)/properties/report-actions";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClasses } from "@/components/ui/button";
+import { AddClientEmail } from "@/components/crm/add-client-email";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Field, Input, Textarea } from "@/components/ui/form";
 import { actionFailed } from "@/lib/action-failed";
@@ -70,15 +71,17 @@ export function SellerReportCard({
       <CardHeader title="Heti riport a tulajdonosnak" />
       <div className="flex flex-col gap-4 p-5">
         {!owner ? (
-          <p className="text-sm text-muted">Add meg a tulajdonost (Szerkesztés → Tulajdonos), és a Flavio hetente megírja neki, mi történt a hirdetéssel.</p>
-        ) : !owner.email ? (
-          <p className="text-sm text-muted">
-            {owner.name} e-mail-címe hiányzik.{" "}
-            <Link href={`/clients/${owner.id}/edit`} className="font-medium text-ink underline">
-              Add meg
+          <div className="flex flex-col items-start gap-3">
+            <p className="text-sm text-muted">Add meg a tulajdonost, és a Flavio hetente megírja neki, mi történt a hirdetéssel.</p>
+            <Link href={`/properties/${propertyId}/edit#owner_client_id`} className={buttonClasses("secondary", "sm")}>
+              <UserRound /> Tulajdonos megadása
             </Link>
-            , és mehet a heti riport.
-          </p>
+          </div>
+        ) : !owner.email ? (
+          <div className="flex flex-col gap-2">
+            <p className="text-sm text-muted">Add meg {owner.name} e-mail-címét, és mehet a heti riport.</p>
+            <AddClientEmail clientId={owner.id} name={owner.name} className="max-w-md" />
+          </div>
         ) : (
           <>
             <label className="flex cursor-pointer items-start gap-3">

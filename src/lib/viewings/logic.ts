@@ -129,11 +129,18 @@ export const calendarMessages: Record<CalendarOutcome, string | null> = {
   other_calendar: "A naptáresemény egy kollégád naptárában van, azt ő tudja frissíteni.",
   needs_permission: "A naptárhoz engedély kell.",
   api_disabled: "A Google Naptár-kapcsolat most nem működik, szólj nekünk a Visszajelzés gombbal. A megtekintés mentve van.",
-  revoked: "A postafiók-hozzáférés megszűnt. Kapcsold össze újra a Levelek oldalon.",
+  revoked: "A postafiók-hozzáférés megszűnt, kapcsold össze újra.",
   failed: "A naptárba most nem sikerült beírni. A megtekintés mentve van; később próbáld újra.",
 };
 
 export const enableCalendarHref = (next: string) => permissionHref("calendar", next);
+
+/** The button that fixes a calendar problem, next to its message; null when there is nothing to click. */
+export function calendarFix(outcome: CalendarOutcome | null | undefined, next: string): { href: string; label: string } | null {
+  if (outcome === "needs_permission") return { href: enableCalendarHref(next), label: "Naptár engedélyezése" };
+  if (outcome === "revoked") return { href: enableCalendarHref(next), label: "Újracsatlakozás" };
+  return null;
+}
 
 const spoken = new Intl.DateTimeFormat("hu-HU", { month: "long", day: "numeric", weekday: "long", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Budapest" });
 /** For an email to the client: "november 3., kedd 17:00". */

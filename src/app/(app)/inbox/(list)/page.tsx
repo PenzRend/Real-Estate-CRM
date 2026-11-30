@@ -1,7 +1,8 @@
-import { CheckCircle2, CircleAlert, EyeOff, Inbox, Sparkles, UserRound } from "lucide-react";
+import { CheckCircle2, CircleAlert, EyeOff, Inbox, PlugZap, Sparkles, UserRound } from "lucide-react";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { FeedbackButton } from "@/components/app-shell/feedback-button";
 import { AllMailList } from "@/components/mail/all-mail";
 import { Badge } from "@/components/ui/badge";
 import { buttonClasses } from "@/components/ui/button";
@@ -15,6 +16,7 @@ import { listEmails, type EmailItem } from "@/lib/db/mail";
 import { formatDateTime } from "@/lib/i18n/format";
 import { browseMailbox } from "@/lib/mail/browse";
 import { isMailCryptoConfigured } from "@/lib/mail/crypto";
+import { connectPaths } from "@/lib/mail/provider";
 import { inboxViews } from "@/lib/mail/inbox-views";
 import { listMailboxes, type Mailbox } from "@/lib/mail/sync";
 import type { AwayMailbox } from "@/lib/away/data";
@@ -27,8 +29,12 @@ export const metadata: Metadata = { title: "Levelek" };
 type Params = Awaited<PageProps<"/inbox">["searchParams"]>;
 const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : null);
 
-const errors: Record<string, string> = {
-  config: "A postafiók-kapcsolat most nem érhető el. Jelezd nekünk a Visszajelzés gombbal.",
+const errors: Record<string, ReactNode> = {
+  config: (
+    <>
+      A postafiók-kapcsolat most nem érhető el. <FeedbackButton inline="Írj nekünk" />, és beállítjuk.
+    </>
+  ),
   denied: "Az engedélyezést megszakítottad, így nem jött létre kapcsolat.",
   state: "A kapcsolódás lejárt vagy megszakadt. Próbáld újra.",
   no_refresh: "A szolgáltató nem adott tartós hozzáférést. Próbáld újra, és engedélyezd a hozzáférést.",
@@ -105,7 +111,23 @@ function EmailRow({ e, mailbox }: { e: EmailItem; mailbox: AwayMailbox | null })
 async function AllMail({ user, mailboxes, params }: { user: CurrentUser; mailboxes: Mailbox[]; params: Params }) {
   const usable = mailboxes.filter((m) => m.status !== "revoked");
   const mailbox = usable.find((m) => m.id === one(params.mb)) ?? usable[0];
-  if (!mailbox) return <EmptyState icon={Inbox} title="Nincs elérhető postafiók." description="Kapcsold össze újra a postafiókodat." />;
+  if (!mailbox) {
+    // Every mailbox lost its access: reconnect the first one right from here.
+    const lost = mailboxes[0];
+    const href = !lost ? "/inbox" : lost.provider === "imap" ? `/inbox/connect?email=${encodeURIComponent(lost.email_address)}` : connectPaths[lost.provider];
+    return (
+      <EmptyState
+        icon={Inbox}
+        title="Nincs elérhető postafiók."
+        description="A hozzáférés megszűnt – kapcsold össze újra a postafiókodat."
+        action={
+          <a href={href} className={buttonClasses("primary", "sm")}>
+            <PlugZap /> Újracsatlakozás
+          </a>
+        }
+      />
+    );
+  }
   const query = one(params.q)?.trim() || null;
   const page = await browseMailbox(user, mailbox.id, { cursor: one(params.page), query });
   const href = (extra: Record<string, string | null>) => {
@@ -173,7 +195,7 @@ async function InboxList({ searchParams }: Pick<PageProps<"/inbox">, "searchPara
       )}
       {error && (
         <p role="alert" className="flex items-center gap-2 rounded-2xl bg-danger-soft px-4 py-3 text-sm text-danger">
-          <CircleAlert className="size-4" /> {error}
+          <CircleAlert className="size-4 shrink-0" /> <span>{error}</span>
         </p>
       )}
     </>

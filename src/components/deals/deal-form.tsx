@@ -1,6 +1,7 @@
 "use client";
 
-import { Handshake, Loader2 } from "lucide-react";
+import { Handshake, Loader2, Plus } from "lucide-react";
+import Link from "next/link";
 import { useActionState, useState } from "react";
 import { createDealAction, type FormState } from "@/app/(app)/deals/actions";
 import { Button } from "@/components/ui/button";
@@ -33,11 +34,13 @@ export function DealForm({
   const [property, setProperty] = useState(propertyId ?? "");
   const chosen = properties.find((p) => p.id === property);
   const [seller, setSeller] = useState(chosen?.ownerId ?? "");
+  // After a failed submit the form remounts with what was typed (React clears it otherwise).
+  const v = (name: string, fallback = "") => state.values?.[name] ?? fallback;
 
   return (
     <Card className="p-5 sm:p-6">
-      <form action={action} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div className="sm:col-span-2">
+      <form action={action} key={JSON.stringify(state.values ?? null)} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="flex flex-col gap-1.5 sm:col-span-2">
           <Field label="Ingatlan" htmlFor="deal-property">
             <Select
               id="deal-property"
@@ -58,9 +61,12 @@ export function DealForm({
               ))}
             </Select>
           </Field>
+          <Link href="/properties/new" className="inline-flex w-fit items-center gap-1 text-xs font-medium text-muted hover:text-ink">
+            <Plus className="size-3.5" /> {properties.length ? "Nincs a listában? Új ingatlan" : "Még nincs ingatlanod – Új ingatlan"}
+          </Link>
         </div>
         <Field label="Vevő" htmlFor="deal-buyer">
-          <Select id="deal-buyer" name="buyerClientId" defaultValue={buyerId ?? ""}>
+          <Select id="deal-buyer" name="buyerClientId" defaultValue={v("buyerClientId", buyerId ?? "")}>
             <option value="">Még nincs megadva</option>
             {clients.map((c) => (
               <option key={c.id} value={c.id}>
@@ -81,22 +87,22 @@ export function DealForm({
           </Select>
         </Field>
         <Field label="Vevő ajánlata" htmlFor="deal-offer" hint={chosen?.price != null ? `Irányár: ${formatPrice(chosen.price, chosen.currency)}` : "Pl. 79 000 000 vagy 79M"}>
-          <Input id="deal-offer" name="offer" inputMode="decimal" placeholder="79M" />
+          <Input id="deal-offer" name="offer" inputMode="decimal" placeholder="79M" defaultValue={v("offer")} />
         </Field>
         <Field label="Megállapodott vételár" htmlFor="deal-price" hint="Ha már megegyeztek; később is megadhatod.">
-          <Input id="deal-price" name="agreedPrice" inputMode="decimal" />
+          <Input id="deal-price" name="agreedPrice" inputMode="decimal" defaultValue={v("agreedPrice")} />
         </Field>
         <Field label="Jutalék (%)" htmlFor="deal-percent" hint="A megállapodott vételárból számoljuk.">
-          <Input id="deal-percent" name="commissionPercent" inputMode="decimal" defaultValue={defaultPercent} />
+          <Input id="deal-percent" name="commissionPercent" inputMode="decimal" defaultValue={v("commissionPercent", defaultPercent)} />
         </Field>
         <Field label="Vagy fix jutalék" htmlFor="deal-fixed" hint="Ha meg van adva, ezt használjuk.">
-          <Input id="deal-fixed" name="commissionAmount" inputMode="decimal" />
+          <Input id="deal-fixed" name="commissionAmount" inputMode="decimal" defaultValue={v("commissionAmount")} />
         </Field>
         <input type="hidden" name="currency" value={chosen?.currency ?? "HUF"} />
         <input type="hidden" name="offerBy" value="buyer" />
         <div className="sm:col-span-2">
           <Field label="Megjegyzés" htmlFor="deal-notes">
-            <Textarea id="deal-notes" name="notes" placeholder="Pl. hitelből vásárol, a foglaló 2 M Ft." className="min-h-20" />
+            <Textarea id="deal-notes" name="notes" placeholder="Pl. hitelből vásárol, a foglaló 2 M Ft." className="min-h-20" defaultValue={v("notes")} />
           </Field>
         </div>
         {state.error && (

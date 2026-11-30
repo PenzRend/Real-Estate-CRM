@@ -106,10 +106,23 @@ function FeedbackDialog({ page, onClose }: { page: string | null; onClose: () =>
   );
 }
 
-/** Sidebar link that opens the feedback form; the current page goes along with the message. */
-export function FeedbackButton() {
+/**
+ * Sidebar link that opens the feedback form; the current page goes along with the message.
+ * `inline` makes it an underlined text link inside a notice ("Írj nekünk").
+ */
+export function FeedbackButton({ inline }: { inline?: string } = {}) {
   // Read on click: the address is request data, and the sidebar renders without it.
   const [page, setPage] = useState<string | null>(null);
+  if (inline) {
+    return (
+      <>
+        <button type="button" onClick={() => setPage(window.location.pathname)} className="font-medium underline">
+          {inline}
+        </button>
+        {page != null && <FeedbackDialog page={page} onClose={() => setPage(null)} />}
+      </>
+    );
+  }
   return (
     <>
       <button

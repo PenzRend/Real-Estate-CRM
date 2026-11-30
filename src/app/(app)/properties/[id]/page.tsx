@@ -19,7 +19,9 @@ import { hasTeam } from "@/lib/team/has-team";
 import { recordTitle } from "@/lib/db/titles";
 import { matchesForProperty } from "@/lib/db/matches";
 import { listMedia } from "@/lib/db/media";
-import { getPropertyDetail } from "@/lib/db/properties";
+import { getPropertyDetail, listOwnerOptions } from "@/lib/db/properties";
+import { transcriptionConfig } from "@/lib/ai/config";
+import { SetPropertyOwner } from "@/components/crm/set-property-owner";
 import { defaultContact, getActiveShare } from "@/lib/shares/data";
 import { ClientMatchesCard } from "@/components/crm/match-lists";
 import { ViewingsCard } from "@/components/viewings/viewings-card";
@@ -65,6 +67,8 @@ async function PropertyContent({ params, searchParams }: Pick<PageProps<"/proper
   const booking = await myBookingLink(user).catch(() => null);
   if (!property) notFound();
   const draftMatches = property.status === "draft" ? (await matchesForProperty(user, id, { preview: true })).length : 0;
+  // No owner yet: the Tulajdonos card lets the agent pick or add one in place.
+  const owners = property.owner || property.archived_at ? null : await listOwnerOptions(user).catch(() => null);
 
   const actions = property.archived_at ? (
     <form action={restorePropertyAction.bind(null, property.id)}>
@@ -93,14 +97,14 @@ async function PropertyContent({ params, searchParams }: Pick<PageProps<"/proper
     <PropertyDetailView
       property={property}
       actions={actions}
-      matches={property.archived_at ? null : <ClientMatchesCard propertyId={property.id} matches={matches} active={property.status === "active"} justAdded={justAdded} draftMatches={draftMatches} />}
+      matches={property.archived_at ? null : <ClientMatchesCard propertyId={property.id} matches={matches} active={property.status === "active"} justAdded={justAdded} draftMatches={draftMatches} draft={property.status === "draft"} />}
       // Empty cards only add noise: "Megtekintés foglalása" is in the header, "Ügylet indítása" in the "…" menu.
       viewings={viewings.length ? <ViewingsCard viewings={viewings} now={new Date().toISOString()} showProperty={false} empty="" /> : null}
       priceCheck={study ? <PriceCheckCard propertyId={property.id} study={study} /> : null}
       descriptionAction={property.archived_at ? null : <AdWriter propertyId={property.id} currentTitle={property.title} />}
       documents={
         <>
-          <DocumentsCard propertyId={property.id} organizationId={user.organization.id} rows={documents} hasOwnerEmail={Boolean(target?.ownerEmail)} />
+          <DocumentsCard propertyId={property.id} organizationId={user.organization.id} rows={documents} owner={target?.ownerId ? { id: target.ownerId, name: target.ownerName ?? "Tulajdonos", email: target.ownerEmail } : null} />
           <ContractsCard user={user} from="property" id={property.id} />
           <LinkedFilesCard user={user} kind="property" id={property.id} />
         </>
@@ -119,6 +123,7 @@ async function PropertyContent({ params, searchParams }: Pick<PageProps<"/proper
       media={<PropertyMedia propertyId={property.id} organizationId={user.organization.id} items={media} sourceUrl={property.source_url} />}
       mediaCount={media.length}
       tab={typeof query.tab === "string" ? query.tab : null}
+      ownerPicker={owners ? <SetPropertyOwner propertyId={property.id} owners={owners} canDictate={transcriptionConfig() != null} /> : null}
     />
   );
 }

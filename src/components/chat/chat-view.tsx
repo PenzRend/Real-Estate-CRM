@@ -156,8 +156,11 @@ export function ChatView({
           })}
         </ul>
         {alone && (
-          <Link href="/settings" className="m-3 flex items-center gap-3 rounded-2xl bg-accent-soft p-3 text-sm text-accent">
-            <UserPlus className="size-4 shrink-0" /> Hívd meg a kollégáidat a Beállításokban, és itt tudtok beszélgetni.
+          <Link href="/settings#csapat" className="m-3 flex items-center gap-3 rounded-2xl bg-accent-soft p-3 text-sm text-accent">
+            <UserPlus className="size-4 shrink-0" />
+            <span>
+              Hívd meg a kollégáidat, és itt tudtok beszélgetni. <span className="font-medium underline">Kollégák meghívása</span>
+            </span>
           </Link>
         )}
       </aside>

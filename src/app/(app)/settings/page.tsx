@@ -180,6 +180,8 @@ async function SettingsContent() {
           </div>
         </FormSection>
 
+        {/* "Hívd meg a kollégáidat" links land here (/settings#csapat). */}
+        <span id="csapat" aria-hidden className="block scroll-mt-24" />
         <TeamSection user={user} />
 
         <FormSection number="03" title="Kapcsolatok" description="Értesítések, levelek, naptár, hirdetésimport és -export.">
