@@ -97,6 +97,12 @@ export const actionSchemas = {
     subject: z.string().min(2).max(300),
     body: z.string().min(2).max(10_000).describe("The whole email in Hungarian (formal 'Ön'), with greeting and the agent's name as signature."),
     property_id: UUID.optional(),
+    to_email: z
+      .string()
+      .email()
+      .max(200)
+      .optional()
+      .describe("Only when the agent gave an address in this conversation (the client has none, or the agent wants another one). Leave out otherwise."),
   }),
   book_viewing: z.object({
     client_id: UUID,
@@ -123,7 +129,7 @@ export const actionDescriptions: Record<ActionName, string> = {
   create_client: "DOES IT: adds a new client with what is known: contact details and what they are looking for. Search first with search_clients so you don't create a duplicate.",
   update_client: "DOES IT: saves new details about an existing client: phone, email, type, status, and what they are looking for (budget, locations, property types, rooms, size, move date, other wishes). Only the fields you pass change.",
   create_contract: `DOES IT: drafts a contract for the agent to review and approve (never final). Kinds: ${CONTRACT_ORDER.map((k) => `${k} = ${CONTRACT_KINDS[k].label}`).join("; ")}. foglalasi, adasveteli and atadas take a deal_id; megbizasi a property_id; megtekintesi a client_id and a property_id; berleti a deal_id.`,
-  draft_email: "DOES IT: writes an email to a client and puts it in 'Kimenő levelek' for the agent to read and approve. It is NOT sent until the agent approves it there.",
+  draft_email: "DOES IT: writes an email to a client and puts it in 'Kimenő levelek' for the agent to read and approve. It is NOT sent until the agent approves it there. Write it even when the client has no email address: the tool then asks for one, and you pass it as to_email.",
   book_viewing: "PREPARES (the agent confirms with a button): a viewing for a client at a listing. Booking may send the office's automatic emails, so it waits for the agent.",
   move_deal: `PREPARES (the agent confirms with a button): moves a deal to a stage: ${DEAL_STAGES.map((s) => `${s} = ${stageLabels[s]}`).join(", ")}.`,
   open_page: "Opens a page for the agent (after the answer is shown). Use when the agent asks to open, show or go to something.",
@@ -350,15 +356,27 @@ async function createContract(ctx: Ctx, a: z.infer<typeof actionSchemas.create_c
 async function draftEmail(ctx: Ctx, a: z.infer<typeof actionSchemas.draft_email>) {
   const client = await clientName(ctx.user, a.client_id);
   if (!client) return { error: "Unknown client." };
-  if (!client.email) return { error: "This client has no email address in Flavio." };
+  const to = a.to_email ?? client.email;
+  // No address yet: the email is written all the same, and the agent is asked for the address (not turned away).
+  if (!to) {
+    return {
+      done: false,
+      needs: "the client's email address",
+      note: "Not saved yet: Flavio has no email address for this client. In your answer show the email you wrote (subject and full text) and ask the agent for the address in one short question. When they give it, call draft_email again with the same text and to_email; the address is then saved on the client too.",
+    };
+  }
   const supabase = await createClient();
+  // An address given for a client who had none is kept on the client for next time.
+  if (!client.email) {
+    await supabase.from("clients").update({ email: to }).eq("id", a.client_id).eq("organization_id", ctx.user.organization.id);
+  }
   const { error } = await supabase.from("email_outbox").insert({
     organization_id: ctx.user.organization.id,
     user_id: ctx.user.id,
     client_id: a.client_id,
     property_id: a.property_id ?? null,
     event_key: `assistant:${crypto.randomUUID()}`,
-    to_email: client.email,
+    to_email: to,
     subject: a.subject,
     body: a.body,
     status: "awaiting_approval",

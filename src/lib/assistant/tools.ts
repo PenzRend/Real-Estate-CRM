@@ -122,7 +122,7 @@ export const toolDescriptions: Record<ToolName, string> = {
   ...actionDescriptions,
   search_clients: "Find clients (buyers, sellers, owners, investors, tenants). Returns up to 20 with status, budget, wished locations, follow-up and last contact. Without filters returns the most recently updated active clients.",
   get_client: "Full record of one client: contact, requirements, notes, recent conversations, open tasks, and matching listings.",
-  search_properties: "Find listings by text, status, type, sale/rent, price range (millions HUF) or minimum rooms. Returns up to 20.",
+  search_properties: "Find listings by text, status, type, sale/rent, price range (millions HUF) or minimum rooms. Returns up to 20, the most recently added first (with the day each was added).",
   get_property: "Full record of one listing: price, size, location, features (a feature not listed is unknown, not absent), owner, conversations, open tasks and matching clients.",
   list_tasks: "Tasks and follow-ups: today, overdue, upcoming (including undated) or completed.",
   recent_interactions: "Logged calls, emails, meetings and viewings in the last N days, optionally for one client.",
@@ -224,6 +224,7 @@ async function searchProperties(ctx: Ctx, a: z.infer<typeof toolSchemas.search_p
       currency: p.currency,
       area_sqm: p.areaSqm,
       rooms: p.roomCount,
+      added: p.createdAt.slice(0, 10),
     })),
   };
 }
