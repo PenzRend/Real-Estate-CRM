@@ -1,12 +1,13 @@
 "use client";
 
-import { ArrowUp, Building2, Check, CheckSquare, Compass, FileSignature, FileText, Handshake, Loader2, Mail, MessageSquareText, Mic, RotateCcw, Sparkles, Square, UserRound, X } from "lucide-react";
+import { ArrowUp, Building2, Check, CheckSquare, Compass, FileSignature, FileText, Handshake, Loader2, Mail, MessageSquareText, Mic, RotateCcw, Send, Sparkles, Square, UserRound, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { askAssistantAction, confirmAssistantAction } from "@/app/(app)/assistant/actions";
+import { askAssistantAction, confirmAssistantAction, finishDraftAction } from "@/app/(app)/assistant/actions";
 import { toast } from "@/components/ui/toaster";
-import type { Confirmation } from "@/lib/assistant/actions";
+import type { Confirmation, EmailDraft } from "@/lib/assistant/actions";
+import { permissionHref } from "@/lib/mail/provider";
 import { Eyebrow } from "@/components/ui/badge";
 import { parseAnswer, type Inline } from "@/lib/assistant/format";
 import type { Source, SourceType } from "@/lib/assistant/tools";
@@ -15,7 +16,7 @@ import { actionFailed } from "@/lib/action-failed";
 import { useVoiceCommand } from "./use-voice-command";
 import { OPEN_ASSISTANT_EVENT, VOICE_ANSWER_EVENT, VOICE_ASK_EVENT, VOICE_EVENT, type VoiceAnswer, type VoiceAsk } from "./voice-event";
 
-type Message = { role: "user"; content: string; spoken?: boolean } | { role: "assistant"; content: string; sources: Source[]; confirmations: Confirmation[] };
+type Message = { role: "user"; content: string; spoken?: boolean } | { role: "assistant"; content: string; sources: Source[]; confirmations: Confirmation[]; drafts: EmailDraft[] };
 
 const EXAMPLES = [
   "Kiket kell ma utánkövetnem?",
@@ -81,6 +82,90 @@ function ConfirmCard({ c }: { c: Confirmation }) {
   );
 }
 
+/** An email the assistant wrote, open for editing like a new message in Gmail: the address goes in Címzett when Flavio has none. */
+function ComposeCard({ d }: { d: EmailDraft }) {
+  const [to, setTo] = useState(d.to);
+  const [subject, setSubject] = useState(d.subject);
+  const [body, setBody] = useState(d.body);
+  const [state, setState] = useState<"open" | "sent" | "saved" | "dismissed">("open");
+  const [problem, setProblem] = useState<{ error: string; href: string | null } | null>(null);
+  const [busy, start] = useTransition();
+  const toRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!d.to) toRef.current?.focus();
+  }, [d.to]);
+  if (state === "dismissed") return null;
+  if (state !== "open") {
+    return (
+      <div className="pop-in rounded-2xl border border-success/30 bg-success-soft/40 p-3">
+        <p className="inline-flex items-center gap-1.5 text-sm font-medium text-success">
+          <Check className="size-4" /> {state === "sent" ? `Elküldve: ${to}` : "A Kimenő levelek között vár"}
+        </p>
+        <p className="mt-0.5 truncate text-xs text-muted">{subject}</p>
+      </div>
+    );
+  }
+  const finish = (mode: "send" | "outbox") =>
+    start(async () => {
+      setProblem(null);
+      const r = await finishDraftAction({ clientId: d.clientId, propertyId: d.propertyId, to, subject, body }, mode).catch(actionFailed);
+      if (!r.ok) {
+        const href = "needsPermission" in r && r.needsPermission ? permissionHref("send", "/inbox") : "needsMailbox" in r && r.needsMailbox ? "/inbox" : null;
+        setProblem({ error: r.error, href });
+        if (/címzett|e-mail-cím/i.test(r.error)) toRef.current?.focus();
+        return;
+      }
+      setState(mode === "send" ? "sent" : "saved");
+      toast({ message: r.message });
+    });
+  const field = "w-full bg-transparent text-sm text-ink outline-none placeholder:text-subtle";
+  return (
+    <div className="pop-in overflow-hidden rounded-2xl border border-border-strong bg-background">
+      <div className="flex items-center gap-2 border-b border-border bg-surface/60 px-3 py-2">
+        <Mail className="size-4 text-muted" />
+        <span className="text-xs font-medium text-ink">Új levél · {d.clientName}</span>
+        <button type="button" onClick={() => setState("dismissed")} className="ml-auto grid size-6 place-items-center rounded-full text-muted hover:bg-surface hover:text-ink" aria-label="Elvetés">
+          <X className="size-3.5" />
+        </button>
+      </div>
+      <label className={cn("flex items-center gap-2 border-b px-3 py-2", !to ? "border-accent/40 bg-accent-soft/30" : "border-border")}>
+        <span className="w-14 shrink-0 text-xs text-muted">Címzett</span>
+        <input ref={toRef} type="email" inputMode="email" autoComplete="off" value={to} onChange={(e) => setTo(e.target.value)} placeholder="Írd be az e-mail-címet" className={field} />
+      </label>
+      {!d.to && <p className="border-b border-border px-3 py-1.5 text-[11px] text-muted">Ennek az ügyfélnek nincs e-mail-címe a Flavióban; amit ide írsz, elmentem hozzá.</p>}
+      <label className="flex items-center gap-2 border-b border-border px-3 py-2">
+        <span className="w-14 shrink-0 text-xs text-muted">Tárgy</span>
+        <input value={subject} onChange={(e) => setSubject(e.target.value)} className={field} />
+      </label>
+      <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={Math.min(14, Math.max(6, body.split("\n").length + 1))} className={cn(field, "block resize-y px-3 py-2.5 leading-relaxed")} />
+      {problem && (
+        <p className="border-t border-border px-3 py-2 text-xs text-danger">
+          {problem.error}{" "}
+          {problem.href && (
+            <a href={problem.href} className="font-medium text-accent underline">
+              Beállítom
+            </a>
+          )}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-2 border-t border-border px-3 py-2.5">
+        <button
+          type="button"
+          disabled={busy || !to.trim()}
+          onClick={() => finish("send")}
+          className="inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-1.5 text-xs font-medium text-white hover:bg-primary-hover disabled:opacity-50"
+        >
+          {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Send className="size-3.5" />} Küldés
+        </button>
+        <button type="button" disabled={busy || !to.trim()} onClick={() => finish("outbox")} className="rounded-full px-3 py-1.5 text-xs font-medium text-muted hover:text-ink disabled:opacity-50">
+          Mentés később küldésre
+        </button>
+        {!to.trim() && <span className="text-[11px] text-subtle">Írd be a címzettet a küldéshez.</span>}
+      </div>
+    </div>
+  );
+}
+
 function Cite({ source, n }: { source: Source | undefined; n: number }) {
   if (!source) return null;
   return (
@@ -110,7 +195,7 @@ function Parts({ parts, numberOf, sourceOf }: { parts: Inline[]; numberOf: (ref:
   );
 }
 
-function Answer({ content, sources, confirmations }: { content: string; sources: Source[]; confirmations: Confirmation[] }) {
+function Answer({ content, sources, confirmations, drafts }: { content: string; sources: Source[]; confirmations: Confirmation[]; drafts: EmailDraft[] }) {
   const sourceOf = (ref: string) => sources.find((s) => s.ref === ref);
   const numberOf = (ref: string) => sources.findIndex((s) => s.ref === ref) + 1;
   return (
@@ -130,6 +215,9 @@ function Answer({ content, sources, confirmations }: { content: string; sources:
           </ul>
         ),
       )}
+      {drafts.map((d, i) => (
+        <ComposeCard key={i} d={d} />
+      ))}
       {confirmations.map((c) => (
         <ConfirmCard key={c.token} c={c} />
       ))}
@@ -213,14 +301,14 @@ export function AssistantChat({ aiEnabled, compact = false, listenForVoice = fal
         { fromMenu },
       ).catch(actionFailed);
       if (r.ok) {
-        setMessages([...next, { role: "assistant", content: r.answer, sources: r.sources, confirmations: r.confirmations }]);
+        setMessages([...next, { role: "assistant", content: r.answer, sources: r.sources, confirmations: r.confirmations, drafts: r.drafts }]);
         if (!fromMenu) {
           if (r.navigate) router.push(r.navigate);
           return;
         }
         // Spoken into the menu: go to the page that shows the result. A step to approve, or an
         // answer without one page to show (a list of follow-ups, how-to steps), opens the panel.
-        const target = r.confirmations.length ? null : (r.navigate ?? (r.sources.length === 1 ? r.sources[0].href : null));
+        const target = r.confirmations.length || r.drafts.length ? null : (r.navigate ?? (r.sources.length === 1 ? r.sources[0].href : null));
         if (target) router.push(target);
         else window.dispatchEvent(new Event(OPEN_ASSISTANT_EVENT));
         reply({ ok: true, answer: r.answer, href: target });
@@ -297,7 +385,7 @@ export function AssistantChat({ aiEnabled, compact = false, listenForVoice = fal
                   <Sparkles className="size-4" />
                 </span>
                 <div className="min-w-0 flex-1 rounded-2xl border border-border bg-background px-4 py-3">
-                  <Answer content={m.content} sources={m.sources} confirmations={m.confirmations} />
+                  <Answer content={m.content} sources={m.sources} confirmations={m.confirmations} drafts={m.drafts} />
                 </div>
               </div>
             ),

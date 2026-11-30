@@ -4,7 +4,7 @@ import { relativeDayTable } from "@/lib/ai/capture-prompt";
 import { llmConfig, lowReasoning, type LlmConfig } from "@/lib/ai/config";
 import { AiError, postChat, readJson } from "@/lib/ai/extract";
 import type { CurrentUser } from "@/lib/auth";
-import type { ActionOutcome, Confirmation } from "./actions";
+import { emptyOutcome, type ActionOutcome, type Confirmation, type EmailDraft } from "./actions";
 import { runTool, SourceRegistry, toolJsonSchemas, type Ctx, type Source } from "./tools";
 
 const MAX_STEPS = 8;
@@ -22,7 +22,7 @@ Rules:
 - You can also act, with the tools marked "DOES IT" and "PREPARES". When the agent clearly asks for something ("csinálj egy foglalási szerződést a Kiss-ügyletre", "írj fel egy feladatot holnapra", "rögzítsd, hogy felhívtam Annát", "írj neki egy levelet"), do it; do not ask "biztosan?". The request often comes by voice: names may be misheard, so search with the base form and, if needed, only the family name or first name.
   - First find the records with the search tools and use only ids they returned. Never invent ids. If several records could be meant and nothing tells them apart, ask one short question listing them instead of guessing.
   - Contracts: find the deal with search_deals (or the listing/client), then create_contract. Say it is a draft to review, and cite it.
-  - Emails: draft_email only puts the email in "Kimenő levelek" for approval; never say it was sent. You never send anything yourself. "Írj levelet X-nek az új ingatlanról": find the client and the listing it means (the newest one when it says "új"/"most felvett"), then write the email about it right away. If the client has no email address, still write it: show the subject and text in your answer and ask only for the address; when the agent gives it, call draft_email with to_email.
+  - Emails: "írj levelet X-nek az új ingatlanról": find the client and the listing it means (the newest one when it says "új"/"most felvett"; get_property for its details), then call draft_email right away. It opens in an editor under your answer, where the agent adds the address if Flavio has none and sends it; never say it was sent, and don't ask for the address first.
   - Never stop at a missing detail with a refusal: do what can be done now, show it, and ask for the one missing piece in a short question.
   - book_viewing and move_deal only prepare the step: say in one sentence what will happen and that the agent can confirm it with the "Jóváhagyás" button below.
   - After acting, answer in one or two sentences with what you did, citing the created or changed record.
@@ -40,7 +40,7 @@ Rules:
 - "Nyisd meg", "mutasd", "menj a …": find the record if needed and call open_page with its href.`;
 
 export type ChatTurn = { role: "user" | "assistant"; content: string };
-export type AssistantAnswer = { answer: string; sources: Source[]; confirmations: Confirmation[]; navigate: string | null; changed: boolean; model: string; inputTokens: number; outputTokens: number };
+export type AssistantAnswer = { answer: string; sources: Source[]; confirmations: Confirmation[]; drafts: EmailDraft[]; navigate: string | null; changed: boolean; model: string; inputTokens: number; outputTokens: number };
 
 function contextMessage(user: CurrentUser, now: Date) {
   return `Context (not from the user):
@@ -224,7 +224,7 @@ export async function askAssistant(user: CurrentUser, history: ChatTurn[], now: 
   const config = llmConfig();
   if (!config) throw new AiError("No AI provider configured", "Az AI most nem érhető el. Próbáld újra később, vagy jelezd nekünk a Visszajelzés gombbal.");
   const sources = new SourceRegistry();
-  const outcome: ActionOutcome = { navigate: null, confirmations: [], changed: false, done: [] };
+  const outcome: ActionOutcome = emptyOutcome();
   const ctx: Ctx = { user, now, sources, outcome };
   // The context goes first as a user turn so the system prompt stays identical (and cacheable).
   const asked = fromMenu ? history.map((t, i) => (i === history.length - 1 ? { ...t, content: t.content + FROM_MENU } : t)) : history;
@@ -237,15 +237,17 @@ export async function askAssistant(user: CurrentUser, history: ChatTurn[], now: 
         : await runWithOpenAiCompatible(config, ASSISTANT_SYSTEM_PROMPT, turns, ctx);
   } catch (error) {
     // Something was already done before the AI stopped: say so, instead of an error that invites doing it again.
-    if (!(error instanceof AiError) || (!outcome.done.length && !outcome.confirmations.length)) throw error;
+    if (!(error instanceof AiError) || (!outcome.done.length && !outcome.confirmations.length && !outcome.drafts.length)) throw error;
     const done = outcome.done.map((r) => `${sources.get(r)?.label ?? "kész"} [${r}]`).join(", ");
     const answer = done
       ? `Elkészült: ${done}.${outcome.confirmations.length ? " A többit lent jóváhagyhatod." : ""} A válaszom közben megszakadt, de ez már megtörtént, nem kell újra kérned.`
-      : "Előkészítettem, lent jóváhagyhatod.";
+      : outcome.drafts.length
+        ? "Megírtam a levelet, lent átnézheted és elküldheted."
+        : "Előkészítettem, lent jóváhagyhatod.";
     result = { answer, model: config.model, inputTokens: 0, outputTokens: 0 };
   }
   if (!result.answer) throw new AiError("empty answer", "Az AI-asszisztens nem adott választ. Próbáld újra.");
   // Some models cite as 【S1】 or (S1); the chat links only [S1].
   const answer = result.answer.replace(/[【(（]\s*(S\d+)\s*[】)）]/g, "[$1]");
-  return { ...result, answer, sources: citedSources(answer, sources), confirmations: outcome.confirmations, navigate: outcome.navigate, changed: outcome.changed };
+  return { ...result, answer, sources: citedSources(answer, sources), confirmations: outcome.confirmations, drafts: outcome.drafts, navigate: outcome.navigate, changed: outcome.changed };
 }

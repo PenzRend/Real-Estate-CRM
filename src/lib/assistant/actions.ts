@@ -10,6 +10,8 @@ import { listDeals, moveDeal } from "@/lib/deals/data";
 import { DEAL_STAGES, stageLabels, type DealStage } from "@/lib/deals/logic";
 import { zonedLocalToUtc } from "@/lib/i18n/timezone";
 import { decryptToken, encryptToken, isMailCryptoConfigured } from "@/lib/mail/crypto";
+import { sendNewEmail } from "@/lib/mail/send";
+import { spokenAddress } from "./address";
 import { createClient } from "@/lib/supabase/server";
 import { bookViewing } from "@/lib/viewings/data";
 import type { SourceRegistry } from "./tools";
@@ -17,16 +19,22 @@ import type { SourceRegistry } from "./tools";
 // What the assistant may do, not only read. Everything runs as the signed-in
 // user (RLS) in their workspace, like the screens do.
 //   - Inside Flavio and easy to undo: done at once (a task, a note, a
-//     follow-up date, a client, a contract draft for review, an email put in
-//     the outbox for approval, opening a page).
+//     follow-up date, a client, a contract draft for review, opening a page).
+//   - An email opens in an editor under the answer, like a new message in
+//     Gmail: the agent fills in the address if Flavio has none, edits, and
+//     sends it (or keeps it in "Kimenő levelek").
 //   - Anything that reaches other people (booking a viewing can send the
 //     office's automatic emails; moving a deal can too): the assistant only
 //     prepares it, and the agent presses "Jóváhagyás" in the chat.
 // Nothing is ever sent by the assistant itself.
 
 export type Confirmation = { label: string; detail: string; token: string };
-/** What the chat needs after the answer: a page to open, steps to confirm, and the refs of what was done (for an answer if the AI stops halfway). */
-export type ActionOutcome = { navigate: string | null; confirmations: Confirmation[]; changed: boolean; done: string[] };
+/** An email the assistant wrote, shown in an editor in the chat; `to` is empty when Flavio has no address for the client. */
+export type EmailDraft = { clientId: string; clientName: string; propertyId: string | null; to: string; subject: string; body: string };
+/** What the chat needs after the answer: a page to open, steps to confirm, emails to edit and send, and the refs of what was done (for an answer if the AI stops halfway). */
+export type ActionOutcome = { navigate: string | null; confirmations: Confirmation[]; drafts: EmailDraft[]; changed: boolean; done: string[] };
+
+export const emptyOutcome = (): ActionOutcome => ({ navigate: null, confirmations: [], drafts: [], changed: false, done: [] });
 type Ctx = { user: CurrentUser; sources: SourceRegistry; now: Date; outcome: ActionOutcome };
 
 const UUID = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, "must be an id returned by another tool");
@@ -99,10 +107,9 @@ export const actionSchemas = {
     property_id: UUID.optional(),
     to_email: z
       .string()
-      .email()
       .max(200)
       .optional()
-      .describe("Only when the agent gave an address in this conversation (the client has none, or the agent wants another one). Leave out otherwise."),
+      .describe("Only when the agent said an address in this conversation (spoken 'kukac' = @, 'pont' = .). Leave out otherwise."),
   }),
   book_viewing: z.object({
     client_id: UUID,
@@ -129,7 +136,7 @@ export const actionDescriptions: Record<ActionName, string> = {
   create_client: "DOES IT: adds a new client with what is known: contact details and what they are looking for. Search first with search_clients so you don't create a duplicate.",
   update_client: "DOES IT: saves new details about an existing client: phone, email, type, status, and what they are looking for (budget, locations, property types, rooms, size, move date, other wishes). Only the fields you pass change.",
   create_contract: `DOES IT: drafts a contract for the agent to review and approve (never final). Kinds: ${CONTRACT_ORDER.map((k) => `${k} = ${CONTRACT_KINDS[k].label}`).join("; ")}. foglalasi, adasveteli and atadas take a deal_id; megbizasi a property_id; megtekintesi a client_id and a property_id; berleti a deal_id.`,
-  draft_email: "DOES IT: writes an email to a client and puts it in 'Kimenő levelek' for the agent to read and approve. It is NOT sent until the agent approves it there. Write it even when the client has no email address: the tool then asks for one, and you pass it as to_email.",
+  draft_email: "Writes an email to a client and opens it in an editor under your answer, like a new message in Gmail: the agent reads and edits it, types the address if Flavio has none, and presses Küldés (or keeps it in 'Kimenő levelek'). Nothing is sent by you. Always write it, even when the client has no email address.",
   book_viewing: "PREPARES (the agent confirms with a button): a viewing for a client at a listing. Booking may send the office's automatic emails, so it waits for the agent.",
   move_deal: `PREPARES (the agent confirms with a button): moves a deal to a stage: ${DEAL_STAGES.map((s) => `${s} = ${stageLabels[s]}`).join(", ")}.`,
   open_page: "Opens a page for the agent (after the answer is shown). Use when the agent asks to open, show or go to something.",
@@ -356,35 +363,63 @@ async function createContract(ctx: Ctx, a: z.infer<typeof actionSchemas.create_c
 async function draftEmail(ctx: Ctx, a: z.infer<typeof actionSchemas.draft_email>) {
   const client = await clientName(ctx.user, a.client_id);
   if (!client) return { error: "Unknown client." };
-  const to = a.to_email ?? client.email;
-  // No address yet: the email is written all the same, and the agent is asked for the address (not turned away).
-  if (!to) {
-    return {
-      done: false,
-      needs: "the client's email address",
-      note: "Not saved yet: Flavio has no email address for this client. In your answer show the email you wrote (subject and full text) and ask the agent for the address in one short question. When they give it, call draft_email again with the same text and to_email; the address is then saved on the client too.",
-    };
-  }
+  const to = spokenAddress(a.to_email) || (client.email as string | null) || "";
+  ctx.outcome.drafts.push({ clientId: a.client_id, clientName: client.full_name as string, propertyId: a.property_id ?? null, to, subject: a.subject, body: a.body });
+  return {
+    done: true,
+    sent: false,
+    note: to
+      ? "The email is open in an editor under your answer. Say in one short sentence that it is ready to check and send. Do not repeat its text."
+      : "The email is open in an editor under your answer, with an empty 'Címzett' field: Flavio has no email address for this client. Say in one short sentence that it is ready and the agent only needs to type the address in Címzett (it is then saved on the client). Do not repeat its text.",
+  };
+}
+
+const draftInput = z.object({
+  clientId: UUID,
+  propertyId: UUID.nullable(),
+  to: z.string().trim().email("Adj meg egy érvényes e-mail-címet a Címzett mezőben.").max(320),
+  subject: z.string().trim().min(1, "Adj meg egy tárgyat.").max(300),
+  body: z.string().trim().min(1, "A levél üres.").max(20_000),
+});
+
+export type FinishDraftResult = { ok: true; message: string } | { ok: false; error: string; needsPermission?: boolean; needsMailbox?: boolean };
+
+/**
+ * The agent pressed Küldés (or "Kimenő levelekbe") on an email the assistant wrote.
+ * An address typed for a client who had none is saved on the client.
+ */
+export async function finishDraft(user: CurrentUser, input: unknown, mode: "send" | "outbox", now: Date): Promise<FinishDraftResult> {
+  const parsed = draftInput.safeParse(input);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Hiányos levél." };
+  const d = parsed.data;
+  const client = await clientName(user, d.clientId);
+  if (!client) return { ok: false, error: "Ez az ügyfél már nincs meg." };
   const supabase = await createClient();
-  // An address given for a client who had none is kept on the client for next time.
+  let saved = false;
   if (!client.email) {
-    await supabase.from("clients").update({ email: to }).eq("id", a.client_id).eq("organization_id", ctx.user.organization.id);
+    const { error } = await supabase.from("clients").update({ email: d.to }).eq("id", d.clientId).eq("organization_id", user.organization.id);
+    saved = !error;
   }
-  const { error } = await supabase.from("email_outbox").insert({
-    organization_id: ctx.user.organization.id,
-    user_id: ctx.user.id,
-    client_id: a.client_id,
-    property_id: a.property_id ?? null,
-    event_key: `assistant:${crypto.randomUUID()}`,
-    to_email: to,
-    subject: a.subject,
-    body: a.body,
-    status: "awaiting_approval",
-    scheduled_at: ctx.now.toISOString(),
-  });
-  if (error) return { error: "Could not save the email." };
-  ctx.outcome.changed = true;
-  return { done: true, sent: false, ref: ctx.sources.add("page", "outbox", "Kimenő levelek – jóváhagyásra vár", "/inbox/automation") };
+  const savedNote = saved ? " Az e-mail-címet elmentettem az ügyfélhez." : "";
+  if (mode === "outbox") {
+    const { error } = await supabase.from("email_outbox").insert({
+      organization_id: user.organization.id,
+      user_id: user.id,
+      client_id: d.clientId,
+      property_id: d.propertyId,
+      event_key: `assistant:${crypto.randomUUID()}`,
+      to_email: d.to,
+      subject: d.subject,
+      body: d.body,
+      status: "awaiting_approval",
+      scheduled_at: now.toISOString(),
+    });
+    if (error) return { ok: false, error: "Nem sikerült elmenteni. Próbáld újra." };
+    return { ok: true, message: `A levél a Kimenő levelek között vár.${savedNote}` };
+  }
+  const r = await sendNewEmail(user, { to: d.to, subject: d.subject, body: d.body, clientId: d.clientId, propertyId: d.propertyId, followUpDays: null, taskTitle: "" }, now);
+  if (!r.ok) return { ok: false, error: r.error, needsPermission: r.needsPermission, needsMailbox: /Nincs összekapcsolt postafiók/.test(r.error) };
+  return { ok: true, message: `Elküldve: ${client.full_name as string}.${savedNote}` };
 }
 
 async function prepareViewing(ctx: Ctx, a: z.infer<typeof actionSchemas.book_viewing>) {

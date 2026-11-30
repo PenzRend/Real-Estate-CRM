@@ -9,7 +9,7 @@ import { startOfZonedDay } from "@/lib/i18n/timezone";
 import { extrasForDisplay } from "@/lib/properties/extras";
 import { searchTerm } from "@/lib/search";
 import { findDocuments } from "@/lib/office-docs/find";
-import { actionDescriptions, actionHandlers, actionSchemas, type ActionName, type ActionOutcome } from "./actions";
+import { actionDescriptions, actionHandlers, actionSchemas, emptyOutcome, type ActionName, type ActionOutcome } from "./actions";
 import { appGuide } from "./app-guide";
 import { createClient } from "@/lib/supabase/server";
 import { categoryLabels, type Match } from "@/lib/matching/match";
@@ -432,7 +432,7 @@ export async function runTool(ctx: Ctx, name: string, rawArgs: unknown): Promise
   if (isAction && name !== "search_deals" && !ctx.outcome) return JSON.stringify({ error: "Actions are not available here." });
   try {
     const result = isAction
-      ? await (actionHandlers[name as ActionName] as (ctx: Required<Ctx>, args: unknown) => Promise<unknown>)({ ...ctx, outcome: ctx.outcome ?? { navigate: null, confirmations: [], changed: false, done: [] } }, parsed.data)
+      ? await (actionHandlers[name as ActionName] as (ctx: Required<Ctx>, args: unknown) => Promise<unknown>)({ ...ctx, outcome: ctx.outcome ?? emptyOutcome() }, parsed.data)
       : await (handlers[name as Exclude<ToolName, ActionName>] as (ctx: Ctx, args: unknown) => Promise<unknown>)(ctx, parsed.data);
     if (isAction && ctx.outcome && result && typeof result === "object" && "done" in result && "ref" in result) ctx.outcome.done.push(String(result.ref));
     return JSON.stringify(result).slice(0, 30_000);

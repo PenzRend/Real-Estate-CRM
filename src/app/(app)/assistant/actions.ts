@@ -4,7 +4,7 @@ import { z } from "zod";
 import { AiError } from "@/lib/ai/extract";
 import { aiLimitMessage, logAiUsage } from "@/lib/ai/usage";
 import { refresh } from "next/cache";
-import { runConfirmation, type Confirmation } from "@/lib/assistant/actions";
+import { finishDraft, runConfirmation, type Confirmation, type EmailDraft, type FinishDraftResult } from "@/lib/assistant/actions";
 import { askAssistant } from "@/lib/assistant/run";
 import type { Source } from "@/lib/assistant/tools";
 import { getCurrentUser } from "@/lib/auth";
@@ -15,7 +15,7 @@ const historySchema = z
   .max(20)
   .refine((h) => h[h.length - 1].role === "user", "The last message must be the question.");
 
-export type AskResult = { ok: true; answer: string; sources: Source[]; confirmations: Confirmation[]; navigate: string | null } | { ok: false; error: string };
+export type AskResult = { ok: true; answer: string; sources: Source[]; confirmations: Confirmation[]; drafts: EmailDraft[]; navigate: string | null } | { ok: false; error: string };
 
 /** One assistant turn. The conversation lives in the browser; nothing is stored except usage metadata. */
 export async function askAssistantAction(history: unknown, options?: { fromMenu?: boolean }): Promise<AskResult> {
@@ -38,7 +38,7 @@ export async function askAssistantAction(history: unknown, options?: { fromMenu?
     });
     // The assistant created or changed something: the open page shows it.
     if (result.changed) refresh();
-    return { ok: true, answer: result.answer, sources: result.sources, confirmations: result.confirmations, navigate: result.navigate };
+    return { ok: true, answer: result.answer, sources: result.sources, confirmations: result.confirmations, drafts: result.drafts, navigate: result.navigate };
   } catch (error) {
     if (error instanceof AiError) {
       await logAiUsage(user, { status: "error", operation: "assistant" });
@@ -54,6 +54,14 @@ export async function confirmAssistantAction(token: unknown) {
   const user = await getCurrentUser();
   if (typeof token !== "string" || token.length > 4000) return { ok: false as const, error: "Ez a jóváhagyás már nem érvényes." };
   const r = await runConfirmation(user, token, new Date());
+  if (r.ok) refresh();
+  return r;
+}
+
+/** The agent pressed Küldés (or "Kimenő levelekbe") on an email the assistant wrote. */
+export async function finishDraftAction(draft: unknown, mode: unknown): Promise<FinishDraftResult> {
+  const user = await getCurrentUser();
+  const r = await finishDraft(user, draft, mode === "outbox" ? "outbox" : "send", new Date());
   if (r.ok) refresh();
   return r;
 }
