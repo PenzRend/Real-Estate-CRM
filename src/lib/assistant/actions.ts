@@ -6,14 +6,17 @@ import { onEvent } from "@/lib/automation/events";
 import { createDraft } from "@/lib/contracts/data";
 import { CONTRACT_KINDS, CONTRACT_ORDER, type ContractKind } from "@/lib/contracts/kinds";
 import { insertTasks, saveManualInteraction } from "@/lib/db/activity";
-import { listDeals, moveDeal } from "@/lib/deals/data";
+import { addOffer, createDeal, listDeals, moveDeal } from "@/lib/deals/data";
+import { setTaskStatus } from "@/lib/db/activity";
+import { ensureShare } from "@/lib/shares/data";
+import { propertyStatusLabels } from "@/lib/i18n/labels";
 import { DEAL_STAGES, stageLabels, type DealStage } from "@/lib/deals/logic";
 import { zonedLocalToUtc } from "@/lib/i18n/timezone";
 import { decryptToken, encryptToken, isMailCryptoConfigured } from "@/lib/mail/crypto";
 import { sendNewEmail } from "@/lib/mail/send";
 import { spokenAddress } from "./address";
 import { createClient } from "@/lib/supabase/server";
-import { bookViewing } from "@/lib/viewings/data";
+import { bookViewing, cancelViewing, saveFeedback, updateViewing } from "@/lib/viewings/data";
 import type { SourceRegistry } from "./tools";
 
 // What the assistant may do, not only read. Everything runs as the signed-in
@@ -79,14 +82,16 @@ export const actionSchemas = {
     full_name: z.string().min(2).max(200),
     client_type: z.enum(["buyer", "seller", "owner", "investor", "tenant", "other"]).default("buyer"),
     phone: z.string().max(40).optional(),
-    email: z.string().email().max(200).optional(),
+    email: z.string().max(200).optional().describe("As said; a spoken one ('kukac', 'pont') is fine."),
     ...needsShape,
     note: z.string().max(2000).optional().describe("Anything else the agent said about them."),
   }),
   update_client: z.object({
     client_id: UUID,
+    full_name: z.string().min(2).max(200).optional().describe("Only to correct the name (e.g. a misheard one)."),
     phone: z.string().max(40).optional(),
-    email: z.string().email().max(200).optional(),
+    email: z.string().max(200).optional().describe("As said; a spoken one ('kukac', 'pont') is fine."),
+    note: z.string().max(1000).optional().describe("A lasting fact to add to the client's notes ('kutyája van', 'csak hétvégén ér rá'), not a conversation."),
     client_type: z.enum(["buyer", "seller", "owner", "investor", "tenant", "other"]).optional(),
     status: z.enum(["new_lead", "contacted", "qualified", "active", "negotiation", "converted", "lost"]).optional(),
     ...needsShape,
@@ -111,17 +116,64 @@ export const actionSchemas = {
       .optional()
       .describe("Only when the agent said an address in this conversation (spoken 'kukac' = @, 'pont' = .). Leave out otherwise."),
   }),
-  book_viewing: z.object({
-    client_id: UUID,
-    property_id: UUID,
-    start: LOCAL_TIME,
-    duration_minutes: z.number().int().min(15).max(240).default(60),
-  }),
+  book_viewing: z
+    .object({
+      client_id: UUID.optional(),
+      new_client: z
+        .object({ full_name: z.string().min(2).max(200), phone: z.string().max(40).optional(), email: z.string().max(200).optional() })
+        .optional()
+        .describe("Someone who is not a client yet (search_clients found nobody): booking adds them."),
+      property_id: UUID,
+      start: LOCAL_TIME.optional().describe("Leave out when the agent said no time: the tool then asks for it."),
+      duration_minutes: z.number().int().min(15).max(240).default(60),
+    })
+    .refine((v) => v.client_id || v.new_client, "Give client_id, or new_client for someone who is not a client yet."),
   move_deal: z.object({ deal_id: UUID, stage: z.enum(DEAL_STAGES) }),
+  update_task: z.object({
+    task_id: UUID.describe("From list_tasks."),
+    done: z.boolean().optional().describe("true: mark it done; false: open it again."),
+    due: z.union([LOCAL_DAY, LOCAL_TIME]).optional().describe("A new due day or day and time (Budapest), to move it."),
+  }),
+  create_deal: z.object({
+    property_id: UUID,
+    buyer_client_id: UUID.optional(),
+    seller_client_id: UUID.optional().describe("Leave out to use the listing's owner."),
+    agreed_price_million_huf: z.number().positive().optional(),
+    first_offer_million_huf: z.number().positive().optional().describe("An offer that was just made, if any."),
+    offer_by: z.enum(["buyer", "seller"]).default("buyer"),
+    note: z.string().max(1000).optional(),
+  }),
+  log_offer: z.object({
+    deal_id: UUID,
+    amount_million_huf: z.number().positive(),
+    made_by: z.enum(["buyer", "seller"]).default("buyer"),
+    note: z.string().max(500).optional(),
+  }),
+  update_property: z
+    .object({
+      property_id: UUID,
+      price_million_huf: z.number().positive().optional().describe("New asking price in millions, in the listing's currency."),
+      status: z.enum(["draft", "active", "reserved", "under_negotiation", "sold", "rented", "inactive"]).optional(),
+      title: z.string().min(3).max(300).optional(),
+      description: z.string().min(10).max(5000).optional().describe("The full new listing text."),
+    })
+    .refine((v) => v.price_million_huf || v.status || v.title || v.description, "Give at least one change."),
+  move_viewing: z.object({
+    viewing_id: UUID.describe("From list_viewings."),
+    start: LOCAL_TIME,
+    duration_minutes: z.number().int().min(15).max(240).optional(),
+  }),
+  cancel_viewing: z.object({ viewing_id: UUID.describe("From list_viewings.") }),
+  viewing_feedback: z.object({
+    viewing_id: UUID.describe("From list_viewings."),
+    outcome: z.enum(["high", "medium", "low", "none", "no_show"]).describe("high = nagyon tetszett, medium = érdekli/gondolkodik, low = inkább nem, none = nem kéri, no_show = nem jött el."),
+    feedback: z.string().max(2000).optional().describe("What the client said, in the agent's words."),
+  }),
+  share_link: z.object({ property_id: UUID }),
   open_page: z.object({
     href: z
       .string()
-      .regex(/^\/(dashboard|summary|clients|properties|deals|tasks|calendar|inbox|messages|documents|contracts|office|settings|assistant)(\/[\w\-/?=&.]*)?$/, "an in-app path such as /clients/<id>")
+      .regex(/^\/(dashboard|summary|clients|properties|deals|tasks|calendar|inbox|interactions|matches|messages|documents|contracts|office|settings|assistant)(\/[\w\-/?=&.%]*)?$/, "an in-app path such as /clients/<id>")
       .describe("A page from a tool result (its href) or a screen: /clients, /deals, /tasks, /calendar, /contracts, /documents, /inbox/automation…"),
   }),
 } as const;
@@ -134,10 +186,18 @@ export const actionDescriptions: Record<ActionName, string> = {
   add_note: "DOES IT: logs a call, meeting, email or note on a client's timeline (like 'Rögzítés'), optionally with the next follow-up day.",
   set_follow_up: "DOES IT: sets when to contact a client next.",
   create_client: "DOES IT: adds a new client with what is known: contact details and what they are looking for. Search first with search_clients so you don't create a duplicate.",
-  update_client: "DOES IT: saves new details about an existing client: phone, email, type, status, and what they are looking for (budget, locations, property types, rooms, size, move date, other wishes). Only the fields you pass change.",
-  create_contract: `DOES IT: drafts a contract for the agent to review and approve (never final). Kinds: ${CONTRACT_ORDER.map((k) => `${k} = ${CONTRACT_KINDS[k].label}`).join("; ")}. foglalasi, adasveteli and atadas take a deal_id; megbizasi a property_id; megtekintesi a client_id and a property_id; berleti a deal_id.`,
-  draft_email: "Writes an email to a client and opens it in an editor under your answer, like a new message in Gmail: the agent reads and edits it, types the address if Flavio has none, and presses Küldés (or keeps it in 'Kimenő levelek'). Nothing is sent by you. Always write it, even when the client has no email address.",
-  book_viewing: "PREPARES (the agent confirms with a button): a viewing for a client at a listing. Booking may send the office's automatic emails, so it waits for the agent.",
+  update_client: "DOES IT: saves new details about an existing client: a corrected name, phone, email, type, status (lost = no longer looking), a lasting note, and what they are looking for (budget, locations, property types, rooms, size, move date, other wishes). Only the fields you pass change.",
+  create_contract: `DOES IT: drafts a contract for the agent to review and approve (never final). Kinds: ${CONTRACT_ORDER.map((k) => `${k} = ${CONTRACT_KINDS[k].label}`).join("; ")}. foglalasi, adasveteli and atadas take a deal_id; megbizasi a property_id; megtekintesi a client_id and a property_id; berleti a deal_id. No deal yet for that buyer and listing: create_deal first.`,
+  draft_email: "DOES IT: writes an email to a client and opens it in an editor under your answer, like a new message in Gmail: the agent reads and edits it, types the address if Flavio has none, and presses Küldés (or keeps it in 'Kimenő levelek'). It is NOT sent by you. Always write it, even when the client has no email address.",
+  book_viewing: "PREPARES (the agent confirms with a button): a viewing for a client (or a new person, new_client) at a listing. Without a time it asks for one. Booking may send the office's automatic emails, so it waits for the agent. For a viewing that already happened, use add_note with type viewing.",
+  update_task: "DOES IT: marks a task done (or open again) or moves it to another day/time. The task_id comes from list_tasks.",
+  create_deal: "DOES IT: starts a deal (ügylet) for a listing and a buyer, optionally with the agreed price or the first offer. Use when the agent says an offer was made or a deal starts and search_deals finds none.",
+  log_offer: "DOES IT: records an offer on a deal (amount in millions, by the buyer or the seller).",
+  update_property: "PREPARES (the agent confirms with a button): changes a listing's asking price, status, title or listing text. A price drop or going active may notify interested clients, so it waits for the agent.",
+  move_viewing: "PREPARES (the agent confirms with a button): moves a viewing to a new time (its calendar event follows).",
+  cancel_viewing: "PREPARES (the agent confirms with a button): cancels a viewing.",
+  viewing_feedback: "DOES IT: records how a viewing went (the client's reaction, or that they did not come); Flavio adds the follow-up task.",
+  share_link: "DOES IT: the listing's public share link (a page with photos and details for clients), created if it does not exist yet. Put it in emails or messages that send the listing to someone.",
   move_deal: `PREPARES (the agent confirms with a button): moves a deal to a stage: ${DEAL_STAGES.map((s) => `${s} = ${stageLabels[s]}`).join(", ")}.`,
   open_page: "Opens a page for the agent (after the answer is shown). Use when the agent asks to open, show or go to something.",
 };
@@ -167,6 +227,9 @@ async function propertyTitle(user: CurrentUser, id: string) {
 const sealedSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("book_viewing"), args: actionSchemas.book_viewing }),
   z.object({ type: z.literal("move_deal"), args: actionSchemas.move_deal }),
+  z.object({ type: z.literal("update_property"), args: actionSchemas.update_property }),
+  z.object({ type: z.literal("move_viewing"), args: actionSchemas.move_viewing }),
+  z.object({ type: z.literal("cancel_viewing"), args: actionSchemas.cancel_viewing }),
 ]);
 type Sealed = z.infer<typeof sealedSchema> & { user: string; org: string; exp: number };
 
@@ -186,11 +249,28 @@ export async function runConfirmation(user: CurrentUser, token: string, now: Dat
   const step = sealedSchema.safeParse(raw);
   if (!step.success || raw.user !== user.id || raw.org !== user.organization.id || raw.exp < now.getTime()) return { ok: false, error: "Ez a jóváhagyás már nem érvényes. Kérd újra az asszisztenstől." };
 
+  if (step.data.type === "update_property") return applyPropertyChange(user, step.data.args);
+  if (step.data.type === "move_viewing") {
+    const a = step.data.args;
+    const v = await viewingRow(user, a.viewing_id);
+    if (!v) return { ok: false, error: "Ez a megtekintés már nincs meg." };
+    const r = await updateViewing(user, a.viewing_id, { start: a.start, durationMinutes: a.duration_minutes ?? v.duration_minutes, location: v.location, notes: v.notes }, now);
+    if (!r.ok) return r;
+    return { ok: true, message: "Megtekintés áthelyezve.", href: "/calendar" };
+  }
+  if (step.data.type === "cancel_viewing") {
+    const r = await cancelViewing(user, step.data.args.viewing_id);
+    if (!r.ok) return r;
+    return { ok: true, message: "Megtekintés lemondva.", href: "/calendar" };
+  }
   if (step.data.type === "book_viewing") {
     const a = step.data.args;
+    if (!a.start) return { ok: false, error: "Nincs megadva időpont. Kérd újra az asszisztenstől." };
+    const nc = a.new_client;
+    const newClient = nc ? { full_name: nc.full_name, phone: nc.phone ?? null, email: validEmail(nc.email) } : null;
     const r = await bookViewing(
       user,
-      { clientId: a.client_id, newClient: null, propertyId: a.property_id, start: a.start, durationMinutes: a.duration_minutes, location: null, notes: null, addToCalendar: true, inviteClient: false, emailId: null },
+      { clientId: a.client_id ?? null, newClient, propertyId: a.property_id, start: a.start, durationMinutes: a.duration_minutes, location: null, notes: null, addToCalendar: true, inviteClient: false, emailId: null },
       now,
     );
     if (!r.ok) return r;
@@ -286,7 +366,7 @@ async function createClientRecord(ctx: Ctx, a: z.infer<typeof actionSchemas.crea
       client_type: a.client_type,
       status: "new_lead",
       phone: a.phone ?? null,
-      email: a.email ?? null,
+      email: validEmail(a.email),
       ...needsColumns(a),
       preferred_locations: a.locations ?? [],
       notes: a.note ?? null,
@@ -299,7 +379,7 @@ async function createClientRecord(ctx: Ctx, a: z.infer<typeof actionSchemas.crea
   const id = data.id as string;
   after(() => onEvent(ctx.user, { type: "client_created", clientId: id }));
   ctx.outcome.changed = true;
-  return { done: true, ref: ctx.sources.add("client", id, a.full_name, `/clients/${id}`) };
+  return { done: true, ref: ctx.sources.add("client", id, a.full_name, `/clients/${id}`), ...emailProblem(a.email) };
 }
 
 type Needs = { [K in keyof typeof needsShape]?: z.infer<(typeof needsShape)[K]> };
@@ -322,14 +402,17 @@ async function updateClientRecord(ctx: Ctx, a: z.infer<typeof actionSchemas.upda
   const supabase = await createClient();
   const { data: current } = await supabase
     .from("clients")
-    .select("full_name, preferred_locations, other_requirements, budget_min, budget_max")
+    .select("full_name, notes, preferred_locations, other_requirements, budget_min, budget_max")
     .eq("id", a.client_id)
     .eq("organization_id", ctx.user.organization.id)
     .maybeSingle();
   if (!current) return { error: "Unknown client." };
   const changes: Record<string, unknown> = { ...needsColumns(a) };
+  if (a.full_name) changes.full_name = a.full_name.trim();
   if (a.phone) changes.phone = a.phone;
-  if (a.email) changes.email = a.email;
+  const email = validEmail(a.email);
+  if (email) changes.email = email;
+  if (a.note) changes.notes = (current.notes ? `${current.notes as string}\n${a.note}` : a.note).slice(0, 5000);
   if (a.client_type) changes.client_type = a.client_type;
   if (a.status) changes.status = a.status;
   if (a.locations?.length) {
@@ -346,11 +429,13 @@ async function updateClientRecord(ctx: Ctx, a: z.infer<typeof actionSchemas.upda
     if ("budget_max" in changes) changes.budget_min = null;
     else changes.budget_max = null;
   }
-  if (!Object.keys(changes).length) return { done: false, note: "Nothing to change." };
+  if (!Object.keys(changes).length) {
+    return { done: false, ...emailProblem(a.email), note: "Nothing was changed: the details given are already saved or could not be used. Ask the agent in one short question what to change." };
+  }
   const { error } = await supabase.from("clients").update(changes).eq("id", a.client_id).eq("organization_id", ctx.user.organization.id);
   if (error) return { error: "Could not save (check that the minimums are not above the maximums)." };
   ctx.outcome.changed = true;
-  return { done: true, saved: Object.keys(changes), ref: ctx.sources.add("client", a.client_id, current.full_name as string, `/clients/${a.client_id}`) };
+  return { done: true, saved: Object.keys(changes), ref: ctx.sources.add("client", a.client_id, (changes.full_name as string | undefined) ?? (current.full_name as string), `/clients/${a.client_id}`), ...emailProblem(a.email) };
 }
 
 async function createContract(ctx: Ctx, a: z.infer<typeof actionSchemas.create_contract>) {
@@ -422,12 +507,27 @@ export async function finishDraft(user: CurrentUser, input: unknown, mode: "send
   return { ok: true, message: `Elküldve: ${client.full_name as string}.${savedNote}` };
 }
 
+const longWhen = (local: string) =>
+  new Intl.DateTimeFormat("hu-HU", { month: "long", day: "numeric", weekday: "long", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Budapest" }).format(new Date(zonedLocalToUtc(local) ?? local));
+
 async function prepareViewing(ctx: Ctx, a: z.infer<typeof actionSchemas.book_viewing>) {
-  const [client, title] = await Promise.all([clientName(ctx.user, a.client_id), propertyTitle(ctx.user, a.property_id)]);
-  if (!client || !title) return { error: "Unknown client or listing." };
+  const [client, title] = await Promise.all([a.client_id ? clientName(ctx.user, a.client_id) : Promise.resolve(null), propertyTitle(ctx.user, a.property_id)]);
+  if (!title) return { error: "Unknown listing: use a property_id from search_properties." };
+  if (a.client_id && !client) return { error: "Unknown client: use a client_id from search_clients, or new_client for someone new." };
+  const who = (client?.full_name as string | undefined) ?? a.new_client?.full_name ?? "";
+  if (!a.start) {
+    return { done: false, needs: "the day and time", note: `Ask in one short question when the viewing of ${title} with ${who} should be (day and time), then call book_viewing again.` };
+  }
+  const startsAt = zonedLocalToUtc(a.start);
+  if (startsAt && new Date(startsAt).getTime() < ctx.now.getTime() - 3600_000) {
+    return { done: false, needs: "a future time", note: "That time is in the past. If the viewing already happened, log it with add_note (type viewing); otherwise ask for the right day and time." };
+  }
   if (!isMailCryptoConfigured()) return { error: "Confirmations are not available on this server." };
-  const when = new Intl.DateTimeFormat("hu-HU", { month: "long", day: "numeric", weekday: "long", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Budapest" }).format(new Date(zonedLocalToUtc(a.start) ?? a.start));
-  ctx.outcome.confirmations.push({ label: "Megtekintés foglalása", detail: `${client.full_name} · ${title} · ${when}, ${a.duration_minutes} perc`, token: seal(ctx.user, { type: "book_viewing", args: a }, ctx.now) });
+  ctx.outcome.confirmations.push({
+    label: a.new_client ? "Megtekintés foglalása (új ügyféllel)" : "Megtekintés foglalása",
+    detail: `${who} · ${title} · ${longWhen(a.start)}, ${a.duration_minutes} perc`,
+    token: seal(ctx.user, { type: "book_viewing", args: a }, ctx.now),
+  });
   return { prepared: true, waiting_for: "the agent's 'Jóváhagyás' button below the answer" };
 }
 
@@ -441,6 +541,148 @@ async function prepareMove(ctx: Ctx, a: z.infer<typeof actionSchemas.move_deal>)
     token: seal(ctx.user, { type: "move_deal", args: a }, ctx.now),
   });
   return { prepared: true, waiting_for: "the agent's 'Jóváhagyás' button below the answer" };
+}
+
+/** A usable address from what was said, or null. */
+function validEmail(raw: string | undefined): string | null {
+  const e = spokenAddress(raw);
+  return e && z.string().email().safeParse(e).success ? e : null;
+}
+
+/** Tells the model an address it passed could not be used, so it asks for it instead of dropping it silently. */
+function emailProblem(raw: string | undefined) {
+  return raw && !validEmail(raw) ? { email_not_saved: `"${raw}" is not a usable email address; everything else was saved. Ask the agent to spell the address.` } : {};
+}
+
+async function updateTask(ctx: Ctx, a: z.infer<typeof actionSchemas.update_task>) {
+  const supabase = await createClient();
+  const org = ctx.user.organization.id;
+  const { data: t } = await supabase.from("tasks").select("id, title").eq("id", a.task_id).eq("organization_id", org).maybeSingle();
+  if (!t) return { error: "Unknown task: take the task_id from list_tasks." };
+  if (a.done == null && !a.due) return { done: false, note: "Nothing to change: ask whether to mark it done or move it, and to when." };
+  if (a.done != null) await setTaskStatus(ctx.user, a.task_id, a.done);
+  if (a.due) {
+    const { error } = await supabase.from("tasks").update({ due_at: dueAt(a.due) }).eq("id", a.task_id).eq("organization_id", org);
+    if (error) return { error: "Could not move the task." };
+  }
+  ctx.outcome.changed = true;
+  return { done: true, ref: ctx.sources.add("task", t.id as string, t.title as string, "/tasks") };
+}
+
+async function createDealRecord(ctx: Ctx, a: z.infer<typeof actionSchemas.create_deal>) {
+  const title = await propertyTitle(ctx.user, a.property_id);
+  if (!title) return { error: "Unknown listing: use a property_id from search_properties." };
+  const offer = a.first_offer_million_huf ? { amount: millions(a.first_offer_million_huf) as number, madeBy: a.offer_by } : null;
+  const r = await createDeal(
+    ctx.user,
+    {
+      propertyId: a.property_id,
+      buyerClientId: a.buyer_client_id ?? null,
+      sellerClientId: a.seller_client_id ?? null,
+      agreedPrice: millions(a.agreed_price_million_huf),
+      currency: "HUF",
+      commissionPercent: null,
+      commissionAmount: null,
+      notes: a.note ?? null,
+    },
+    offer,
+  );
+  if (!r.ok) return { error: r.error };
+  ctx.outcome.changed = true;
+  return { done: true, deal_id: r.id, ref: ctx.sources.add("deal", r.id, title, `/deals/${r.id}`) };
+}
+
+async function logOffer(ctx: Ctx, a: z.infer<typeof actionSchemas.log_offer>) {
+  const r = await addOffer(ctx.user, a.deal_id, { amount: millions(a.amount_million_huf) as number, madeBy: a.made_by, madeOn: null, note: a.note ?? null });
+  if (!r.ok) return { error: r.error };
+  ctx.outcome.changed = true;
+  return { done: true, ref: ctx.sources.add("deal", a.deal_id, "Ügylet", `/deals/${a.deal_id}`) };
+}
+
+async function prepareProperty(ctx: Ctx, a: z.infer<typeof actionSchemas.update_property>) {
+  const supabase = await createClient();
+  const { data: p } = await supabase.from("properties").select("title, price, status, currency").eq("id", a.property_id).eq("organization_id", ctx.user.organization.id).maybeSingle();
+  if (!p) return { error: "Unknown listing: use a property_id from search_properties." };
+  if (!isMailCryptoConfigured()) return { error: "Confirmations are not available on this server." };
+  const money = (n: number) => `${new Intl.NumberFormat("hu-HU").format(n)} ${p.currency === "EUR" ? "€" : "Ft"}`;
+  const parts = [
+    a.price_million_huf ? `ár: ${p.price != null ? `${money(Number(p.price))} → ` : ""}${money(millions(a.price_million_huf) as number)}` : null,
+    a.status ? `státusz: ${propertyStatusLabels[p.status as keyof typeof propertyStatusLabels] ?? p.status} → ${propertyStatusLabels[a.status]}` : null,
+    a.title ? `új cím: „${a.title}”` : null,
+    a.description ? "új hirdetésszöveg" : null,
+  ].filter(Boolean);
+  ctx.outcome.confirmations.push({ label: "Ingatlan módosítása", detail: `${p.title as string} · ${parts.join(" · ")}`, token: seal(ctx.user, { type: "update_property", args: a }, ctx.now) });
+  return { prepared: true, waiting_for: "the agent's 'Jóváhagyás' button below the answer" };
+}
+
+/** The agent confirmed a listing change: saved like the edit form does, with the same notifications. */
+async function applyPropertyChange(user: CurrentUser, a: z.infer<typeof actionSchemas.update_property>): Promise<{ ok: true; message: string; href: string | null } | { ok: false; error: string }> {
+  const supabase = await createClient();
+  const { data: current } = await supabase.from("properties").select("status, price").eq("id", a.property_id).eq("organization_id", user.organization.id).maybeSingle();
+  if (!current) return { ok: false, error: "Ez az ingatlan már nincs meg." };
+  const changes: Record<string, unknown> = {};
+  if (a.price_million_huf) changes.price = millions(a.price_million_huf);
+  if (a.status) changes.status = a.status;
+  if (a.title) changes.title = a.title;
+  if (a.description) changes.description = a.description;
+  const { error } = await supabase.from("properties").update(changes).eq("id", a.property_id).eq("organization_id", user.organization.id);
+  if (error) return { ok: false, error: "Nem sikerült menteni. Próbáld újra." };
+  const wasActive = current.status === "active";
+  const nowActive = (a.status ?? current.status) === "active";
+  const oldPrice = current.price == null ? null : Number(current.price);
+  const newPrice = a.price_million_huf ? (millions(a.price_million_huf) as number) : oldPrice;
+  if (nowActive && !wasActive) after(() => onEvent(user, { type: "listing_active", propertyId: a.property_id }));
+  else if (nowActive && oldPrice != null && newPrice != null && newPrice < oldPrice) after(() => onEvent(user, { type: "price_drop", propertyId: a.property_id, oldPrice, newPrice }));
+  return { ok: true, message: "Ingatlan módosítva.", href: `/properties/${a.property_id}` };
+}
+
+async function viewingRow(user: CurrentUser, id: string) {
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("viewings")
+    .select("id, starts_at, duration_minutes, location, notes, status, clients(full_name), properties(title)")
+    .eq("id", id)
+    .eq("organization_id", user.organization.id)
+    .maybeSingle();
+  if (!data) return null;
+  const one = <T,>(v: T | T[] | null) => (Array.isArray(v) ? (v[0] ?? null) : v);
+  return {
+    ...(data as { id: string; starts_at: string; duration_minutes: number; location: string | null; notes: string | null; status: string }),
+    client: (one(data.clients as { full_name: string } | { full_name: string }[] | null)?.full_name ?? "") as string,
+    property: (one(data.properties as { title: string } | { title: string }[] | null)?.title ?? "") as string,
+  };
+}
+
+async function prepareViewingMove(ctx: Ctx, a: z.infer<typeof actionSchemas.move_viewing>) {
+  const v = await viewingRow(ctx.user, a.viewing_id);
+  if (!v || v.status !== "scheduled") return { error: "Unknown or past viewing: take the viewing_id from list_viewings." };
+  if (!isMailCryptoConfigured()) return { error: "Confirmations are not available on this server." };
+  ctx.outcome.confirmations.push({ label: "Megtekintés áthelyezése", detail: `${v.client} · ${v.property} · új időpont: ${longWhen(a.start)}`, token: seal(ctx.user, { type: "move_viewing", args: a }, ctx.now) });
+  return { prepared: true, waiting_for: "the agent's 'Jóváhagyás' button below the answer" };
+}
+
+async function prepareViewingCancel(ctx: Ctx, a: z.infer<typeof actionSchemas.cancel_viewing>) {
+  const v = await viewingRow(ctx.user, a.viewing_id);
+  if (!v || v.status !== "scheduled") return { error: "Unknown or past viewing: take the viewing_id from list_viewings." };
+  if (!isMailCryptoConfigured()) return { error: "Confirmations are not available on this server." };
+  ctx.outcome.confirmations.push({ label: "Megtekintés lemondása", detail: `${v.client} · ${v.property}`, token: seal(ctx.user, { type: "cancel_viewing", args: a }, ctx.now) });
+  return { prepared: true, waiting_for: "the agent's 'Jóváhagyás' button below the answer" };
+}
+
+async function viewingFeedback(ctx: Ctx, a: z.infer<typeof actionSchemas.viewing_feedback>) {
+  const v = await viewingRow(ctx.user, a.viewing_id);
+  if (!v) return { error: "Unknown viewing: take the viewing_id from list_viewings." };
+  const r = await saveFeedback(ctx.user, a.viewing_id, { outcome: a.outcome, feedback: a.feedback ?? null }, ctx.now);
+  if (!r.ok) return { error: r.error };
+  ctx.outcome.changed = true;
+  return { done: true, follow_up_task: r.task, ref: ctx.sources.add("page", `viewing-${a.viewing_id}`, `Megtekintés: ${v.client} – ${v.property}`, "/calendar") };
+}
+
+async function shareLink(ctx: Ctx, a: z.infer<typeof actionSchemas.share_link>) {
+  const title = await propertyTitle(ctx.user, a.property_id);
+  if (!title) return { error: "Unknown listing: use a property_id from search_properties." };
+  const share = await ensureShare(ctx.user, a.property_id);
+  return { url: share.url, ref: ctx.sources.add("property", a.property_id, title, `/properties/${a.property_id}`) };
 }
 
 async function openPage(ctx: Ctx, a: z.infer<typeof actionSchemas.open_page>) {
@@ -459,5 +701,13 @@ export const actionHandlers: { [K in ActionName]: (ctx: Ctx, args: z.infer<(type
   draft_email: draftEmail,
   book_viewing: prepareViewing,
   move_deal: prepareMove,
+  update_task: updateTask,
+  create_deal: createDealRecord,
+  log_offer: logOffer,
+  update_property: prepareProperty,
+  move_viewing: prepareViewingMove,
+  cancel_viewing: prepareViewingCancel,
+  viewing_feedback: viewingFeedback,
+  share_link: shareLink,
   open_page: openPage,
 };

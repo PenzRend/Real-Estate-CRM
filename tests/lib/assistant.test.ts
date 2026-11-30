@@ -60,11 +60,11 @@ describe("tool definitions", () => {
   it("are lookups, plus a fixed list of actions that say what they do", () => {
     const names = toolJsonSchemas().map((t) => t.name);
     expect(names.sort()).toEqual(Object.keys(toolSchemas).sort());
-    const actions = ["create_task", "add_note", "set_follow_up", "create_client", "update_client", "create_contract", "draft_email", "book_viewing", "move_deal", "open_page"];
+    const actions = ["create_task", "add_note", "set_follow_up", "create_client", "update_client", "create_contract", "draft_email", "book_viewing", "move_deal", "open_page", "update_task", "create_deal", "log_offer", "update_property", "move_viewing", "cancel_viewing", "viewing_feedback", "share_link", "price_check"];
     for (const name of names) if (!actions.includes(name)) expect(name).toMatch(/^(search|get|list|recent|find)_/);
     for (const t of toolJsonSchemas()) expect(t.parameters.type).toBe("object");
-    for (const t of toolJsonSchemas().filter((t) => ["book_viewing", "move_deal"].includes(t.name))) expect(t.description).toMatch(/^PREPARES/);
-    for (const t of toolJsonSchemas().filter((t) => ["create_task", "add_note", "create_client", "update_client", "create_contract", "draft_email"].includes(t.name))) expect(t.description).toMatch(/^DOES IT/);
+    for (const t of toolJsonSchemas().filter((t) => ["book_viewing", "move_deal", "update_property", "move_viewing", "cancel_viewing"].includes(t.name))) expect(t.description).toMatch(/^PREPARES/);
+    for (const t of toolJsonSchemas().filter((t) => ["create_task", "add_note", "create_client", "update_client", "create_contract", "draft_email", "update_task", "create_deal", "log_offer", "viewing_feedback", "share_link"].includes(t.name))) expect(t.description).toMatch(/^DOES IT/);
     expect(toolJsonSchemas().find((t) => t.name === "draft_email")?.description).toContain("NOT sent");
   });
 
@@ -77,6 +77,14 @@ describe("tool definitions", () => {
     expect(toolSchemas.open_page.safeParse({ href: "/clients/123" }).success).toBe(true);
     expect(toolSchemas.open_page.safeParse({ href: "https://example.com" }).success).toBe(false);
     expect(toolSchemas.open_page.safeParse({ href: "//evil.example" }).success).toBe(false);
+    expect(toolSchemas.open_page.safeParse({ href: "/interactions/new?email=abc" }).success).toBe(true);
+  });
+
+  it("accept a viewing without a time or for a new person, but not with nobody", () => {
+    const property_id = "11111111-1111-4111-8111-111111111111";
+    expect(toolSchemas.book_viewing.safeParse({ property_id, new_client: { full_name: "Tóth Péter" } }).success).toBe(true);
+    expect(toolSchemas.book_viewing.safeParse({ property_id }).success).toBe(false);
+    expect(toolSchemas.update_property.safeParse({ property_id }).success).toBe(false);
   });
 
   it("reject ids the model made up", () => {

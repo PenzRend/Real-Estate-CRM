@@ -5,7 +5,9 @@ import { listTasks } from "@/lib/db/activity";
 import { getClientDetail, listClients } from "@/lib/db/clients";
 import { matchesForClient, matchesForProperty } from "@/lib/db/matches";
 import { getPropertyDetail, listProperties } from "@/lib/db/properties";
-import { startOfZonedDay } from "@/lib/i18n/timezone";
+import { startOfZonedDay, zonedLocalToUtc } from "@/lib/i18n/timezone";
+import { priceStudy } from "@/lib/listings/comparables";
+import { listOpenViewings, listViewingsFor } from "@/lib/viewings/data";
 import { extrasForDisplay } from "@/lib/properties/extras";
 import { searchTerm } from "@/lib/search";
 import { findDocuments } from "@/lib/office-docs/find";
@@ -98,6 +100,13 @@ export const toolSchemas = {
   }),
   get_property: z.object({ property_id: UUID }),
   list_tasks: z.object({ view: z.enum(["today", "overdue", "upcoming", "completed"]) }),
+  list_viewings: z.object({
+    from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("First day (YYYY-MM-DD, Budapest); default today."),
+    to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Last day; default 7 days after from."),
+    client_id: UUID.optional().describe("All viewings of one client (past ones too)."),
+    property_id: UUID.optional().describe("All viewings of one listing (past ones too)."),
+  }),
+  price_check: z.object({ property_id: UUID }),
   recent_interactions: z.object({
     days: z.number().int().min(1).max(90).default(7).describe("How many days back, counting today."),
     client_id: UUID.optional(),
@@ -124,7 +133,9 @@ export const toolDescriptions: Record<ToolName, string> = {
   get_client: "Full record of one client: contact, requirements, notes, recent conversations, open tasks, and matching listings.",
   search_properties: "Find listings by text, status, type, sale/rent, price range (millions HUF) or minimum rooms. Returns up to 20, the most recently added first (with the day each was added).",
   get_property: "Full record of one listing: price, size, location, features (a feature not listed is unknown, not absent), owner, conversations, open tasks and matching clients.",
-  list_tasks: "Tasks and follow-ups: today, overdue, upcoming (including undated) or completed.",
+  list_tasks: "Tasks and follow-ups: today, overdue, upcoming (including undated) or completed. Each task has its task_id (for update_task).",
+  list_viewings: "Viewings (megtekintések): the scheduled ones in a day range (default the next 7 days), or every viewing of one client or listing with how it went. Each has its viewing_id (for move_viewing, cancel_viewing, viewing_feedback).",
+  price_check: "Is a listing's price realistic: its price per m², comparable listings and closed deals from the workspace, the typical range and a verdict (low, fair, high). Use for 'mennyit ér', 'reális az ár', 'mennyi a négyzetméterár'.",
   recent_interactions: "Logged calls, emails, meetings and viewings in the last N days, optionally for one client.",
   search_emails: "The user's imported emails (client emails and portal inquiries) by subject or sender, optionally by status (new = waiting to be processed).",
   find_matches: "Rule-based matches with reasons: listings for a client, or clients for a listing.",
@@ -282,6 +293,7 @@ async function tasks(ctx: Ctx, a: z.infer<typeof toolSchemas.list_tasks>) {
   return {
     tasks: items.slice(0, 50).map((t) => ({
       ref: ctx.sources.add("task", t.id, t.title, t.client ? `/clients/${t.client.id}` : "/tasks"),
+      task_id: t.id,
       title: t.title,
       due: when(t.dueAt),
       priority: label(taskPriorityLabels, t.priority),
@@ -294,6 +306,49 @@ async function tasks(ctx: Ctx, a: z.infer<typeof toolSchemas.list_tasks>) {
       client: c.full_name,
       follow_up: when(c.next_follow_up_at),
     })),
+  };
+}
+
+async function listViewingsTool(ctx: Ctx, a: z.infer<typeof toolSchemas.list_viewings>) {
+  let items;
+  if (a.client_id || a.property_id) {
+    items = await listViewingsFor(ctx.user, { clientId: a.client_id, propertyId: a.property_id });
+  } else {
+    const fromDay = a.from ?? new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Budapest" }).format(ctx.now);
+    const from = new Date(zonedLocalToUtc(`${fromDay}T00:00`) ?? ctx.now.toISOString());
+    const to = a.to ? new Date(zonedLocalToUtc(`${a.to}T23:59`) ?? from.toISOString()) : new Date(from.getTime() + 8 * 86_400_000);
+    items = (await listOpenViewings(ctx.user, ctx.now)).filter((v) => {
+      const t = Date.parse(v.startsAt);
+      return t >= from.getTime() && t <= to.getTime();
+    });
+  }
+  return {
+    viewings: items.slice(0, 30).map((v) => ({
+      ref: ctx.sources.add("page", `viewing-${v.id}`, `Megtekintés: ${v.client.name} – ${v.property.name}`, `/properties/${v.property.id}`),
+      viewing_id: v.id,
+      when: when(v.startsAt),
+      minutes: v.durationMinutes,
+      status: v.status,
+      client: v.client.name,
+      client_id: v.client.id,
+      listing: v.property.name,
+      property_id: v.property.id,
+      address: v.property.address,
+      interest: v.interest,
+      feedback: v.feedback,
+      client_answer: v.response?.answer ?? null,
+    })),
+  };
+}
+
+async function priceCheck(ctx: Ctx, a: z.infer<typeof toolSchemas.price_check>) {
+  const study = await priceStudy(ctx.user, a.property_id);
+  if (!study) return { error: "Unknown listing: use a property_id from search_properties." };
+  return {
+    ref: ctx.sources.add("property", study.subject.id, study.subject.title, `/properties/${study.subject.id}?tab=price`),
+    currency: study.subject.currency,
+    check: study.check,
+    comparables: study.comparables.slice(0, 8).map((c) => ({ title: c.title, place: c.place, area_sqm: c.areaSqm, rooms: c.rooms, price: c.price, basis: c.basis, date: c.date })),
   };
 }
 
@@ -398,6 +453,8 @@ const handlers: { [K in Exclude<ToolName, ActionName>]: (ctx: Ctx, args: z.infer
   list_tasks: tasks,
   recent_interactions: recentInteractions,
   search_emails: searchEmails,
+  list_viewings: listViewingsTool,
+  price_check: priceCheck,
   find_matches: findMatches,
   find_documents: documents,
   get_app_help: appHelp,
