@@ -93,7 +93,7 @@ export function VoiceDock() {
   const title = listening
     ? "Hallgatlak…"
     : transcribing
-      ? "Leírom…"
+      ? "Dolgozom rajta…"
       : thinking
         ? "Dolgozom rajta…"
         : stage?.kind === "done"
@@ -169,7 +169,6 @@ export function VoiceDock() {
               </>
             )}
 
-            {thinking && <p className="line-clamp-3 text-xs leading-snug text-white/75 italic">„{stage.text}”</p>}
 
             {stage?.kind === "done" && (
               <>

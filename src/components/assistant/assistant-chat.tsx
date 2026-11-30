@@ -15,7 +15,7 @@ import { actionFailed } from "@/lib/action-failed";
 import { useVoiceCommand } from "./use-voice-command";
 import { OPEN_ASSISTANT_EVENT, VOICE_ANSWER_EVENT, VOICE_ASK_EVENT, VOICE_EVENT, type VoiceAnswer, type VoiceAsk } from "./voice-event";
 
-type Message = { role: "user"; content: string } | { role: "assistant"; content: string; sources: Source[]; confirmations: Confirmation[] };
+type Message = { role: "user"; content: string; spoken?: boolean } | { role: "assistant"; content: string; sources: Source[]; confirmations: Confirmation[] };
 
 const EXAMPLES = [
   "Kiket kell ma utánkövetnem?",
@@ -164,7 +164,7 @@ export function AssistantChat({ aiEnabled, compact = false, listenForVoice = fal
   const [pending, start] = useTransition();
   const bottom = useRef<HTMLDivElement>(null);
   const router = useRouter();
-  const voice = useVoiceCommand((text) => ask(text));
+  const voice = useVoiceCommand((text) => ask(text, false, true));
   const startVoice = voice.start;
 
   // The sidebar's "Mondd Flaviónak" button.
@@ -196,13 +196,14 @@ export function AssistantChat({ aiEnabled, compact = false, listenForVoice = fal
     window.dispatchEvent(new CustomEvent<VoiceAnswer>(VOICE_ANSWER_EVENT, { detail: r }));
   }
 
-  function ask(question: string, fromMenu = false) {
+  /** `spoken`: said aloud, so the chat shows "Hangüzenet" instead of the transcript (the AI still reads it). */
+  function ask(question: string, fromMenu = false, spoken = fromMenu) {
     const q = question.trim();
     if (!q || pending) {
       if (fromMenu) reply({ ok: false, error: q ? "Még az előző kérésen dolgozom. Egy pillanat." : "Nem értettem. Próbáld újra." });
       return;
     }
-    const next: Message[] = [...messages, { role: "user", content: q }];
+    const next: Message[] = [...messages, { role: "user", content: q, ...(spoken ? { spoken: true } : {}) }];
     setMessages(next);
     setInput("");
     setError(null);
@@ -226,7 +227,7 @@ export function AssistantChat({ aiEnabled, compact = false, listenForVoice = fal
       } else {
         setError(r.error);
         setMessages(messages);
-        setInput(q);
+        if (!spoken) setInput(q);
         if (fromMenu) reply({ ok: false, error: r.error });
       }
     });
@@ -282,7 +283,13 @@ export function AssistantChat({ aiEnabled, compact = false, listenForVoice = fal
           {messages.map((m, i) =>
             m.role === "user" ? (
               <div key={i} className="ml-auto max-w-[85%] rounded-2xl bg-primary px-4 py-2.5 text-[15px] text-white">
-                {m.content}
+                {m.spoken ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <Mic className="size-4" /> Hangüzenet
+                  </span>
+                ) : (
+                  m.content
+                )}
               </div>
             ) : (
               <div key={i} className="flex gap-3">
@@ -332,7 +339,7 @@ export function AssistantChat({ aiEnabled, compact = false, listenForVoice = fal
               </>
             ) : (
               <>
-                <Loader2 className="size-4 animate-spin" /> Leírom…
+                <Loader2 className="size-4 animate-spin" /> Dolgozom rajta…
               </>
             )}
           </div>

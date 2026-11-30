@@ -4,7 +4,7 @@ import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { CAPTURE_SYSTEM_PROMPT, captureUserPrompt, type CaptureHint } from "./capture-prompt";
 import { captureExtractionSchema, cleanExtraction, type CaptureExtraction } from "./capture-schema";
-import { llmConfig, llmFallbackConfigs, type LlmConfig } from "./config";
+import { llmConfig, llmFallbackConfigs, lowReasoning, type LlmConfig } from "./config";
 
 export class AiError extends Error {
   constructor(
@@ -170,7 +170,7 @@ export async function callChatCompletions(
       response_format: responseFormat,
       ...(opts.maxTokens ? { max_completion_tokens: opts.maxTokens } : {}),
       // Reasoning models spend part of the token budget thinking; field extraction needs little.
-      ...(/gpt-oss/i.test(model) ? { reasoning_effort: "low" } : {}),
+      ...lowReasoning(model),
     }),
     opts.maxWaitSeconds,
   );

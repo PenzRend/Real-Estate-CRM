@@ -72,3 +72,12 @@ describe("shouldFallBack", () => {
     expect([200, 400, 401, 404].map(shouldFallBack)).toEqual([false, false, false, false]);
   });
 });
+
+describe("lowReasoning", () => {
+  it("asks thinking models to think briefly, others get nothing", async () => {
+    const { lowReasoning } = await import("@/lib/ai/config");
+    expect(lowReasoning("openai/gpt-oss-120b")).toEqual({ reasoning_effort: "low" });
+    expect(lowReasoning("gemini-3.5-flash")).toEqual({ reasoning_effort: "low" });
+    expect(lowReasoning("llama-3.3-70b-versatile")).toEqual({});
+  });
+});

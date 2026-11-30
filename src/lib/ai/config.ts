@@ -41,3 +41,12 @@ export function transcriptionConfig(): TranscriptionConfig | null {
   const model = process.env.TRANSCRIBE_MODEL;
   return baseUrl && apiKey && model ? { baseUrl: baseUrl.replace(/\/$/, ""), apiKey, model } : null;
 }
+
+/**
+ * Ask a thinking model to think briefly: Groq's gpt-oss and Gemini think at
+ * length by default (measured: gemini-3.5-flash 83 s by default, 3.4 s on
+ * "low", for the same one-line answer).
+ */
+export function lowReasoning(model: string): { reasoning_effort?: "low" } {
+  return /gpt-oss|gemini/i.test(model) ? { reasoning_effort: "low" } : {};
+}

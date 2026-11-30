@@ -1,7 +1,7 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { relativeDayTable } from "@/lib/ai/capture-prompt";
-import { llmConfig, type LlmConfig } from "@/lib/ai/config";
+import { llmConfig, lowReasoning, type LlmConfig } from "@/lib/ai/config";
 import { AiError, postChat, readJson } from "@/lib/ai/extract";
 import type { CurrentUser } from "@/lib/auth";
 import type { ActionOutcome, Confirmation } from "./actions";
@@ -161,7 +161,7 @@ async function runWithOpenAiCompatible(
       (m) => {
         sentTo = m;
         // Low reasoning effort: a chat answer on a phone can't wait a minute.
-        return { messages: messagesFor(messages, m), tools, tool_choice: toolChoice, ...(/gpt-oss/i.test(m) ? { reasoning_effort: "low" } : {}) };
+        return { messages: messagesFor(messages, m), tools, tool_choice: toolChoice, ...lowReasoning(m) };
       },
       // Someone is waiting (often by voice): a backup that answers now beats any wait for the main one's minute budget.
       0,
