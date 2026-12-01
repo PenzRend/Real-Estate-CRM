@@ -87,7 +87,7 @@ function TaskQuickActions({ client, labelled = false }: { client: NonNullable<Ta
           <a href={`tel:${tel}`} className={cls} title={`Hívás: ${client.phone}`} aria-label={`${client.name} hívása`}>
             <Phone className="size-3.5" /> {labelled && "Hívás"}
           </a>
-          <a href={`sms:${tel}`} className={cls} title="SMS" aria-label={`SMS ${client.name} részére`}>
+          <a href={`sms:${tel}`} className={cn(cls, "pointer-fine:hidden")} title="SMS" aria-label={`SMS ${client.name} részére`}>
             <MessageSquare className="size-3.5" /> {labelled && "SMS"}
           </a>
         </>

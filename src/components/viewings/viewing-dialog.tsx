@@ -1,5 +1,7 @@
 "use client";
 
+import { cn } from "@/lib/cn";
+import { CopyTextButton } from "@/components/crm/copy-text-button";
 import { CalendarCheck, CalendarPlus, CheckCircle2, Loader2, MessageCircle, MessageSquare, Sparkles, TriangleAlert, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -152,7 +154,8 @@ export function ViewingDialog(
   const picked = prep?.client ?? prep?.clients.find((c) => c.id === clientId) ?? null;
   const clientPhone = picked?.phone ?? (newClient?.phone.trim() || null);
   const clientName = picked?.name ?? newClient?.full_name ?? "";
-  const confirmLinks = done ? messageLinks(clientPhone, confirmationText({ clientName, startsAt: done.startsAt, place: location })) : null;
+  const confirmMessage = done ? confirmationText({ clientName, startsAt: done.startsAt, place: location }) : "";
+  const confirmLinks = done ? messageLinks(clientPhone, confirmMessage) : null;
   const calendarNote = done ? calendarMessages[done.calendar] : null;
   const fix = done ? calendarFix(done.calendar, pathname) : null;
 
@@ -193,9 +196,10 @@ export function ViewingDialog(
               <div className="flex flex-col gap-2 rounded-2xl bg-surface p-3">
                 <p className="text-sm text-text">Küldd el az ügyfélnek az időpontot és a címet:</p>
                 <div className="flex flex-wrap gap-2">
-                  <a href={confirmLinks.sms} className={buttonClasses("secondary", "sm")}>
+                  <a href={confirmLinks.sms} className={cn(buttonClasses("secondary", "sm"), "pointer-fine:hidden")}>
                     <MessageSquare /> SMS
                   </a>
+                  <CopyTextButton text={confirmMessage} className={buttonClasses("secondary", "sm")} />
                   <a href={confirmLinks.whatsapp} target="_blank" rel="noreferrer" className={buttonClasses("secondary", "sm")}>
                     <MessageCircle /> WhatsApp
                   </a>

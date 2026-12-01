@@ -1,5 +1,6 @@
 "use client";
 
+import { CopyTextButton } from "./copy-text-button";
 import { Check, Loader2, Mail, MessageCircle, MessageSquare, MessageSquareText, Phone, Plus, X } from "lucide-react";
 import Link from "next/link";
 import { useState, useTransition } from "react";
@@ -21,13 +22,17 @@ const FOLLOW_UPS = [
   { value: "14", label: "2 hét múlva" },
 ];
 
-function Action({ href, icon: Icon, label, onClick, external }: { href: string; icon: typeof Phone; label: string; onClick?: () => void; external?: boolean }) {
+/** `touchOnly`: SMS and Viber links open nothing on most computers, so they show on phones and tablets only. */
+function Action({ href, icon: Icon, label, onClick, external, touchOnly }: { href: string; icon: typeof Phone; label: string; onClick?: () => void; external?: boolean; touchOnly?: boolean }) {
   return (
     <a
       href={href}
       onClick={onClick}
       {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
-      className="flex min-w-16 flex-col items-center gap-1 rounded-2xl border border-border bg-background px-3 py-2.5 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-surface"
+      className={cn(
+        "flex min-w-16 flex-col items-center gap-1 rounded-2xl border border-border bg-background px-3 py-2.5 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-surface",
+        touchOnly && "pointer-fine:hidden",
+      )}
     >
       <Icon className="size-[18px]" />
       {label}
@@ -88,9 +93,9 @@ export function ContactBar({ clientId, phone, email, clientName = "", agentName 
         {links && (
           <>
             <Action href={links.call} icon={Phone} label="Hívás" onClick={() => ask("call")} />
-            <Action href={links.sms} icon={MessageSquare} label="SMS" />
+            <Action href={links.sms} icon={MessageSquare} label="SMS" touchOnly />
             <Action href={links.whatsapp} icon={MessageCircle} label="WhatsApp" onClick={() => ask("whatsapp")} external />
-            <Action href={links.viber} icon={MessageCircle} label="Viber" onClick={() => ask("viber")} />
+            <Action href={links.viber} icon={MessageCircle} label="Viber" onClick={() => ask("viber")} touchOnly />
             <button
               type="button"
               onClick={() => setTexts((t) => !t)}
@@ -121,9 +126,10 @@ export function ContactBar({ clientId, phone, email, clientName = "", agentName 
                 </span>
                 {m && (
                   <span className="flex shrink-0 gap-1.5">
-                    <a href={m.sms} className="rounded-full border border-border px-3 py-1 text-xs font-medium text-ink hover:bg-surface">
+                    <a href={m.sms} className="rounded-full border border-border px-3 py-1 text-xs font-medium text-ink hover:bg-surface pointer-fine:hidden">
                       SMS
                     </a>
+                    <CopyTextButton text={t.text} label="Másolás" className="rounded-full border border-border px-3 py-1 text-xs font-medium text-ink hover:bg-surface" />
                     <a href={m.whatsapp} target="_blank" rel="noopener noreferrer" className="rounded-full border border-border px-3 py-1 text-xs font-medium text-ink hover:bg-surface">
                       WhatsApp
                     </a>
