@@ -97,6 +97,10 @@ export default function TermsPage() {
             megrendelés előtt; ez az irányadó.
           </li>
           <li>
+            A Szolgáltató alanyi adómentes (az általános forgalmi adóról szóló 2007. évi CXXVII. törvény 187. §-a alapján), ezért a díj áfát nem tartalmaz,
+            és a számlán áfát nem számít fel.
+          </li>
+          <li>
             A fizetés bankkártyával, a Barion Payment Zrt. rendszerén keresztül történik. Az első fizetéssel az Előfizető hozzájárul, hogy a díjat minden
             időszak elején ugyanerről a kártyáról automatikusan levonjuk, amíg az előfizetést le nem mondja. A kártyaadatokat a Barion kezeli, a Szolgáltató
             nem fér hozzájuk.
