@@ -1,5 +1,6 @@
 "use server";
 
+import { logActivity } from "@/lib/activity-log";
 import { z } from "zod";
 import { AiError } from "@/lib/ai/extract";
 import { aiLimitMessage, logAiUsage } from "@/lib/ai/usage";
@@ -54,7 +55,10 @@ export async function confirmAssistantAction(token: unknown) {
   const user = await getCurrentUser();
   if (typeof token !== "string" || token.length > 4000) return { ok: false as const, error: "Ez a jóváhagyás már nem érvényes." };
   const r = await runConfirmation(user, token, new Date());
-  if (r.ok) refresh();
+  if (r.ok) {
+    await logActivity(user, "assistant", `Jóváhagyásod után: ${r.message}`, r.href);
+    refresh();
+  }
   return r;
 }
 
@@ -62,6 +66,12 @@ export async function confirmAssistantAction(token: unknown) {
 export async function finishDraftAction(draft: unknown, mode: unknown): Promise<FinishDraftResult> {
   const user = await getCurrentUser();
   const r = await finishDraft(user, draft, mode === "outbox" ? "outbox" : "send", new Date());
-  if (r.ok) refresh();
+  if (r.ok) {
+    const d = draft as { subject?: unknown; to?: unknown; clientId?: unknown };
+    const what = `${typeof d.subject === "string" ? `„${d.subject}”` : "levél"}${typeof d.to === "string" ? ` → ${d.to}` : ""}`;
+    const href = typeof d.clientId === "string" && /^[0-9a-f-]{36}$/i.test(d.clientId) ? `/clients/${d.clientId}` : null;
+    await logActivity(user, "assistant", mode === "outbox" ? `Az asszisztens levele a Kimenő levelekbe került: ${what}` : `Elküldted az asszisztens levelét: ${what}`, href);
+    refresh();
+  }
   return r;
 }

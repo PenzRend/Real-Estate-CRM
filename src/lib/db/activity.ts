@@ -309,7 +309,9 @@ export async function saveCapture(user: CurrentUser, c: CaptureSave) {
     if (c.client.mode !== "existing") await supabase.from("clients").delete().eq("id", clientId).eq("organization_id", user.organization.id);
     throw error;
   }
-  await touchClient(user, clientId, c.occurred_at, c.next_follow_up_at ?? undefined);
+  // Talked to the client: the follow-up due by today is done, unless the note sets a new one.
+  const closed = c.client.mode === "existing" ? await closeDueFollowUps(user, clientId, c) : [];
+  await touchClient(user, clientId, c.occurred_at, c.next_follow_up_at ?? (closed.includes(FOLLOW_UP_CLEARED) ? null : undefined));
   if (c.email_id) {
     // RLS limits this to the user's own imported emails.
     const { error } = await supabase
@@ -330,7 +332,45 @@ export async function saveCapture(user: CurrentUser, c: CaptureSave) {
       source: "ai_suggestion" as const,
     })),
   );
-  return { clientId, interactionId };
+  return { clientId, interactionId, closed: closed.filter((t) => t !== FOLLOW_UP_CLEARED), followUpCleared: closed.includes(FOLLOW_UP_CLEARED) };
+}
+
+export const FOLLOW_UP_CLEARED = "\u0000follow-up";
+/** Follow-up tasks by their title: calling back, getting in touch, asking how it goes. */
+const FOLLOW_UP_TITLE = /utánkövet|visszahív|felhív|hívd|hívj|hívás|telefon|keresd|megkeres|érdeklőd|egyeztet|beszél|kapcsolat/i;
+
+/**
+ * After a call, meeting or viewing with the client: the client's follow-up due
+ * by the end of today and their open follow-up tasks due by then are done.
+ * Returns the titles of the tasks it closed (and a marker if the follow-up date was due).
+ */
+export async function closeDueFollowUps(user: CurrentUser, clientId: string, c: { interaction_type: string; occurred_at: string }): Promise<string[]> {
+  if (!["call", "meeting", "viewing"].includes(c.interaction_type)) return [];
+  const supabase = await createClient();
+  const endOfToday = startOfZonedDay(new Date(), undefined, 1).toISOString();
+  // The conversation was today (or is being logged late); an old note doesn't close today's work.
+  if (c.occurred_at < startOfZonedDay(new Date(), undefined, -1).toISOString()) return [];
+  const closed: string[] = [];
+  const { data: client } = await supabase.from("clients").select("next_follow_up_at").eq("id", clientId).maybeSingle();
+  if (client?.next_follow_up_at && client.next_follow_up_at < endOfToday) closed.push(FOLLOW_UP_CLEARED);
+  const { data: tasks } = await supabase
+    .from("tasks")
+    .select("id, title")
+    .eq("organization_id", user.organization.id)
+    .eq("client_id", clientId)
+    .in("status", ["todo", "in_progress"])
+    .lt("due_at", endOfToday);
+  const due = (tasks ?? []).filter((t) => FOLLOW_UP_TITLE.test(t.title as string));
+  if (due.length) {
+    const { error } = await supabase
+      .from("tasks")
+      .update({ status: "completed", completed_at: new Date().toISOString() })
+      .in("id", due.map((t) => t.id as string))
+      .eq("organization_id", user.organization.id);
+    if (error) console.error("closeDueFollowUps failed", error.code);
+    else closed.push(...due.map((t) => t.title as string));
+  }
+  return closed;
 }
 
 // ---------------------------------------------------------------------------

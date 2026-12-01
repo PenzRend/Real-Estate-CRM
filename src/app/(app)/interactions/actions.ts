@@ -1,5 +1,6 @@
 "use server";
 
+import { logActivity } from "@/lib/activity-log";
 import { onEvent } from "@/lib/automation/events";
 import { after } from "next/server";
 import { redirect } from "next/navigation";
@@ -7,6 +8,7 @@ import { AiError, extractCapture } from "@/lib/ai/extract";
 import type { CaptureExtraction } from "@/lib/ai/capture-schema";
 import { aiLimitMessage, logAiUsage } from "@/lib/ai/usage";
 import { getCurrentUser } from "@/lib/auth";
+import { createClient } from "@/lib/supabase/server";
 import {
   findClientCandidates,
   saveCapture,
@@ -90,7 +92,17 @@ export async function analyzeCaptureAction(input: {
   }
 }
 
-export type SaveCaptureResult = { ok: false; error: string };
+export type SaveCaptureResult =
+  | {
+      ok: true;
+      href: string;
+      /** Follow-ups this conversation closed. */
+      closed: string[];
+      followUpCleared: boolean;
+      /** For the assistant: what the agent asked Flavio to do, with the ids it needs. */
+      ask: { text: string; label: string } | null;
+    }
+  | { ok: false; error: string };
 
 export async function saveCaptureAction(payload: unknown): Promise<SaveCaptureResult> {
   const user = await getCurrentUser();
@@ -106,5 +118,22 @@ export async function saveCaptureAction(payload: unknown): Promise<SaveCaptureRe
     throw error;
   }
   if (parsed.data.client.mode !== "existing") after(() => onEvent(user, { type: "client_created", clientId: saved.clientId }));
-  redirect(`/clients/${saved.clientId}?saved=1`);
+  const closedAll = [...(saved.followUpCleared ? ["a mai utánkövetés"] : []), ...saved.closed];
+  if (closedAll.length) await logActivity(user, "dictation", `Kipipálva, mert beszéltél az ügyféllel: ${closedAll.join(", ")}`, `/clients/${saved.clientId}`);
+  const requests = parsed.data.requests;
+  let ask: { text: string; label: string } | null = null;
+  if (requests.length) {
+    const supabase = await createClient();
+    const { data: c } = await supabase.from("clients").select("full_name").eq("id", saved.clientId).maybeSingle();
+    const name = (c?.full_name as string | undefined) ?? "az ügyfél";
+    const property = parsed.data.property_id ? ` Az érintett ingatlan: property_id ${parsed.data.property_id}.` : "";
+    ask = {
+      label: `Diktálás után: ${requests.join("; ")}`,
+      text:
+        `Most mentettem egy jegyzetet ${name} ügyfélről (client_id ${saved.clientId}).${property} A beszélgetés: "${parsed.data.summary}"` +
+        (parsed.data.outcome ? ` Eredmény: "${parsed.data.outcome}"` : "") +
+        `\nA jegyzet és a feladatai már el vannak mentve; ne rögzítsd újra. Intézd el most ezeket:\n- ${requests.join("\n- ")}`,
+    };
+  }
+  return { ok: true, href: `/clients/${saved.clientId}?saved=1`, closed: saved.closed, followUpCleared: saved.followUpCleared, ask };
 }

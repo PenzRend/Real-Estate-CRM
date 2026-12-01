@@ -1,4 +1,5 @@
 import "server-only";
+import { logActivity } from "@/lib/activity-log";
 import type { CurrentUser } from "@/lib/auth";
 import { sendNewEmail } from "@/lib/mail/send";
 import { templateValues } from "@/lib/office-docs/fields";
@@ -112,7 +113,15 @@ export async function enqueueForEvent(user: CurrentUser, trigger: EmailTrigger, 
       scheduled_at: new Date(Date.now() + t.delayMinutes * 60_000).toISOString(),
     });
     // 23505: this rule already wrote for this event.
-    if (!error) queued++;
+    if (!error) {
+      queued++;
+      await logActivity(
+        user,
+        "automation",
+        t.mode === "auto" ? `Automatikus levél ütemezve: „${msg.subject}” → ${client.email}` : `Levél vár a jóváhagyásodra: „${msg.subject}” → ${client.email}`,
+        "/inbox",
+      );
+    }
     else if (error.code !== "23505") console.error("outbox insert failed", error.code);
   }
   return queued;

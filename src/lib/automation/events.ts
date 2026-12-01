@@ -1,4 +1,6 @@
 import "server-only";
+import { logActivity } from "@/lib/activity-log";
+import { CONTRACT_KINDS, type ContractKind } from "@/lib/contracts/kinds";
 import type { CurrentUser } from "@/lib/auth";
 import { createDraft } from "@/lib/contracts/data";
 import { matchesForProperty } from "@/lib/db/matches";
@@ -33,6 +35,12 @@ const safely = async (what: string, fn: () => Promise<unknown>) => {
   }
 };
 
+/** A contract draft made by itself, written to the Napló. */
+async function autoDraft(user: CurrentUser, kind: ContractKind, refs: Parameters<typeof createDraft>[2]) {
+  const r = await createDraft(user, kind, refs, "auto");
+  if (r.ok) await logActivity(user, "automation", `Szerződéstervezet készült átnézésre: ${CONTRACT_KINDS[kind].label}`, `/contracts/${r.id}`);
+}
+
 async function dealInfo(user: CurrentUser, dealId: string) {
   const supabase = await db();
   const { data } = await supabase.from("deals").select("buyer_client_id, property_id").eq("id", dealId).eq("organization_id", user.organization.id).maybeSingle();
@@ -48,10 +56,10 @@ export async function onEvent(user: CurrentUser, e: FlavioEvent) {
       await safely("email", () => enqueueForEvent(user, "client_created", { clientId: e.clientId }, `client:${e.clientId}`));
       break;
     case "listing_created":
-      await safely("contract", () => createDraft(user, "megbizasi", { propertyId: e.propertyId }, "auto"));
+      await safely("contract", () => autoDraft(user, "megbizasi", { propertyId: e.propertyId }));
       break;
     case "viewing_booked":
-      await safely("contract", () => createDraft(user, "megtekintesi", { clientId: e.clientId, propertyId: e.propertyId }, "auto"));
+      await safely("contract", () => autoDraft(user, "megtekintesi", { clientId: e.clientId, propertyId: e.propertyId }));
       await safely("email", () => enqueueForEvent(user, "viewing_booked", { clientId: e.clientId, propertyId: e.propertyId, viewingAt: e.startsAt }, `viewing:${e.viewingId}`));
       break;
     case "viewing_completed":
@@ -59,7 +67,7 @@ export async function onEvent(user: CurrentUser, e: FlavioEvent) {
       break;
     case "deal_created": {
       const d = await dealInfo(user, e.dealId);
-      await safely("contract", () => createDraft(user, d?.rent ? "berleti" : "foglalasi", { dealId: e.dealId }, "auto"));
+      await safely("contract", () => autoDraft(user, d?.rent ? "berleti" : "foglalasi", { dealId: e.dealId }));
       await safely("templates", () => runAutomaticTemplates(user, "deal_created", { kind: "deal", id: e.dealId }));
       if (d?.buyerId) await safely("email", () => enqueueForEvent(user, "deal_created", { clientId: d.buyerId!, dealId: e.dealId }, `deal:${e.dealId}`));
       break;
@@ -70,7 +78,7 @@ export async function onEvent(user: CurrentUser, e: FlavioEvent) {
       break;
     }
     case "deal_handover":
-      await safely("contract", () => createDraft(user, "atadas", { dealId: e.dealId }, "auto"));
+      await safely("contract", () => autoDraft(user, "atadas", { dealId: e.dealId }));
       break;
     case "listing_active":
       await safely("email", () => emailMatchingBuyers(user, e.propertyId));

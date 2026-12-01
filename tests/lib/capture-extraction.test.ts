@@ -25,6 +25,7 @@ function extraction(overrides: Partial<CaptureExtraction> = {}): CaptureExtracti
     decisions: [],
     open_questions: [],
     promised_actions: ["Megfelelő ingatlanokat küldök"],
+    requests: [],
     tasks: [
       { title: "Megfelelő ingatlanok küldése", due_date: null, due_time: null },
       { title: "Visszahívni", due_date: "2026-10-30", due_time: "10:00" },

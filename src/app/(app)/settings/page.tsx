@@ -1,4 +1,4 @@
-import { ArrowRight, CalendarDays, Download, LogOut, Mail, MessageSquare, Puzzle, ShieldCheck } from "lucide-react";
+import { ArrowRight, CalendarDays, Download, History, LogOut, Mail, MessageSquare, Puzzle, ShieldCheck } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -248,6 +248,16 @@ async function SettingsContent() {
           ) : (
             <p className="text-sm text-muted sm:col-span-2">Az exportálást a munkaterület tulajdonosa vagy egy admin végezheti.</p>
           )}
+          <Link href="/activity" className="group flex items-center gap-3 rounded-2xl border border-border p-4 transition-colors hover:bg-surface sm:col-span-2">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-surface text-muted group-hover:bg-background">
+              <History className="size-[18px]" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium text-ink">Napló</p>
+              <p className="mt-0.5 text-sm text-muted">Mit csinált az AI-asszisztens és az automatizálások: levelek, tervezetek, módosítások.</p>
+            </div>
+            <ArrowRight className="size-4 shrink-0 text-ink transition-transform group-hover:translate-x-0.5" />
+          </Link>
           <p id="ai-keret" className="scroll-mt-24 text-sm text-muted sm:col-span-2">
             AI-használat ma: <span className="font-medium text-ink tabular-nums">{ai.today} / {ai.dailyLimit}</span> hívás (éjfélkor újraindul)
             {ai.monthlyLimit !== null && (

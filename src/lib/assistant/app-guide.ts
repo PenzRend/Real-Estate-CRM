@@ -5,6 +5,12 @@ export type GuideEntry = { id: string; screen: string; href: string; how: string
 
 export const appGuide: GuideEntry[] = [
   {
+    id: "activity",
+    screen: "Napló",
+    href: "/activity",
+    how: "Beállítások → 'Napló', or 'Napló' at the top of the assistant's chat. Everything Flavio did by itself or on the agent's word, newest first, by day: what the assistant did (tasks, notes, clients, contracts, deals, emails, approved steps), what the automations did (contract drafts, documents from templates, emails queued, sent or waiting for approval, viewing reminders, weekly owner reports) and the follow-ups a dictated note ticked off. Filter with 'Mind', 'Asszisztens', 'Automatizálás', 'Diktálás'; a line opens the record it is about.",
+  },
+  {
     id: "summary",
     screen: "Összefoglaló",
     href: "/summary",

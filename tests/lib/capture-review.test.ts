@@ -24,6 +24,7 @@ const extraction: CaptureExtraction = {
   decisions: ["Ingatlanokat küldök"],
   open_questions: ["Kell-e parkoló?"],
   promised_actions: [],
+  requests: [],
   tasks: [],
   follow_up_date: "2026-10-30",
   follow_up_time: null,

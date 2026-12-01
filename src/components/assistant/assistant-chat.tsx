@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUp, Building2, Check, CheckSquare, Compass, FileSignature, FileText, Handshake, Loader2, Mail, Maximize2, MessageSquareText, Mic, Minimize2, RotateCcw, Send, Sparkles, Square, UserRound, X } from "lucide-react";
+import { ArrowUp, Building2, Check, CheckSquare, Compass, FileSignature, FileText, Handshake, History, Loader2, Mail, Maximize2, MessageSquareText, Mic, Minimize2, RotateCcw, Send, Sparkles, Square, UserRound, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
@@ -15,9 +15,9 @@ import type { Source, SourceType } from "@/lib/assistant/tools";
 import { cn } from "@/lib/cn";
 import { actionFailed } from "@/lib/action-failed";
 import { useVoiceCommand } from "./use-voice-command";
-import { OPEN_ASSISTANT_EVENT, VOICE_ANSWER_EVENT, VOICE_ASK_EVENT, VOICE_EVENT, type VoiceAnswer, type VoiceAsk } from "./voice-event";
+import { ASSISTANT_TASK_EVENT, OPEN_ASSISTANT_EVENT, VOICE_ANSWER_EVENT, VOICE_ASK_EVENT, VOICE_EVENT, type AssistantTask, type VoiceAnswer, type VoiceAsk } from "./voice-event";
 
-type Message = { role: "user"; content: string; spoken?: boolean } | { role: "assistant"; content: string; sources: Source[]; confirmations: Confirmation[]; drafts: EmailDraft[] };
+type Message = { role: "user"; content: string; spoken?: boolean; label?: string } | { role: "assistant"; content: string; sources: Source[]; confirmations: Confirmation[]; drafts: EmailDraft[] };
 
 const EXAMPLES = [
   "Kiket kell ma utánkövetnem?",
@@ -326,22 +326,38 @@ export function AssistantChat({ aiEnabled, compact = false, listenForVoice = fal
     bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages, pending]);
 
+  // A job from another screen, e.g. what a dictated note asked for: the panel opens and shows the work.
+  const taskRef = useRef<(t: AssistantTask) => void>(() => {});
+  useEffect(() => {
+    if (!listenForVoice) return;
+    const onTask = (e: Event) => {
+      window.dispatchEvent(new Event(OPEN_ASSISTANT_EVENT));
+      taskRef.current((e as CustomEvent<AssistantTask>).detail);
+    };
+    window.addEventListener(ASSISTANT_TASK_EVENT, onTask);
+    return () => window.removeEventListener(ASSISTANT_TASK_EVENT, onTask);
+  }, [listenForVoice]);
+
   useEffect(() => {
     askRef.current = (q, fromMenu) => ask(q, fromMenu);
+    taskRef.current = (t) => ask(t.text, false, false, t.label);
   });
 
   function reply(r: VoiceAnswer) {
     window.dispatchEvent(new CustomEvent<VoiceAnswer>(VOICE_ANSWER_EVENT, { detail: r }));
   }
 
-  /** `spoken`: said aloud, so the chat shows "Hangüzenet" instead of the transcript (the AI still reads it). */
-  function ask(question: string, fromMenu = false, spoken = fromMenu) {
+  /**
+   * `spoken`: said aloud, so the chat shows "Hangüzenet" instead of the transcript (the AI still reads it).
+   * `label`: shown instead of the text, for a job handed over by another screen.
+   */
+  function ask(question: string, fromMenu = false, spoken = fromMenu, label?: string) {
     const q = question.trim();
     if (!q || pending) {
       if (fromMenu) reply({ ok: false, error: q ? "Még az előző kérésen dolgozom. Egy pillanat." : "Nem értettem. Próbáld újra." });
       return;
     }
-    const next: Message[] = [...messages, { role: "user", content: q, ...(spoken ? { spoken: true } : {}) }];
+    const next: Message[] = [...messages, { role: "user", content: q, ...(spoken ? { spoken: true } : {}), ...(label ? { label } : {}) }];
     setMessages(next);
     setInput("");
     setError(null);
@@ -365,7 +381,7 @@ export function AssistantChat({ aiEnabled, compact = false, listenForVoice = fal
       } else {
         setError(r.error);
         setMessages(messages);
-        if (!spoken) setInput(q);
+        if (!spoken && !label) setInput(q);
         if (fromMenu) reply({ ok: false, error: r.error });
       }
     });
@@ -406,7 +422,10 @@ export function AssistantChat({ aiEnabled, compact = false, listenForVoice = fal
         </div>
       ) : (
         <div className={cn("flex flex-1 flex-col gap-6 pb-6", compact && "gap-5 overflow-y-auto px-4 pt-3")}>
-          <div className="flex justify-end">
+          <div className="flex items-center justify-between">
+            <Link href="/activity" className="inline-flex items-center gap-1.5 text-xs text-muted hover:text-ink" title="Mit csinált az asszisztens és az automatizálások">
+              <History className="size-3.5" /> Napló
+            </Link>
             <button
               type="button"
               onClick={() => {
@@ -424,6 +443,10 @@ export function AssistantChat({ aiEnabled, compact = false, listenForVoice = fal
                 {m.spoken ? (
                   <span className="inline-flex items-center gap-1.5">
                     <Mic className="size-4" /> Hangüzenet
+                  </span>
+                ) : m.label ? (
+                  <span className="inline-flex items-start gap-1.5">
+                    <Mic className="mt-1 size-4 shrink-0" /> {m.label}
                   </span>
                 ) : (
                   m.content

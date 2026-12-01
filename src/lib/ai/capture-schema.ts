@@ -33,6 +33,7 @@ export const captureExtractionSchema = z.object({
   decisions: z.array(z.string()),
   open_questions: z.array(z.string()),
   promised_actions: z.array(z.string()),
+  requests: z.array(z.string()),
   tasks: z.array(z.object({ title: z.string(), due_date: z.string().nullable(), due_time: z.string().nullable() })),
   follow_up_date: z.string().nullable(),
   follow_up_time: z.string().nullable(),
@@ -95,6 +96,8 @@ export function cleanExtraction(x: CaptureExtraction): CaptureExtraction {
     decisions: strings(x.decisions),
     open_questions: strings(x.open_questions),
     promised_actions: strings(x.promised_actions),
+    // Older callers and tests may not have it.
+    requests: strings(x.requests ?? []).slice(0, 8),
     tasks: x.tasks
       .map((t) => ({ title: t.title.trim(), due_date: date(t.due_date), due_time: date(t.due_date) ? time(t.due_time) : null }))
       // A call-back on the follow-up day is the follow-up itself: one reminder, not two.

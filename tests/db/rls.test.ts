@@ -343,6 +343,17 @@ describe("workflow", () => {
     expect((await asUser(USER_A, `insert into properties (organization_id, title, source_url) values ('${orgA}', 'x', 'javascript:alert(1)')`)).ok).toBe(false);
   });
 
+  it("the Napló stays in its workspace and can't be forged or edited", async () => {
+    const line = (org: string, user: string) => `insert into activity_log (organization_id, user_id, actor, summary) values ('${org}', '${user}', 'assistant', 'Feladatot vett fel')`;
+    expect((await asUser(USER_A, line(orgA, USER_A))).ok).toBe(true);
+    expect((await asUser(USER_B, line(orgA, USER_B))).ok).toBe(false);
+    expect((await asUser(USER_B, line(orgB, USER_A))).ok).toBe(false);
+    expect(await rowsAs(USER_B, `select id from activity_log`)).toEqual([]);
+    expect(await rowsAs(USER_A, `select summary from activity_log`)).toEqual([{ summary: "Feladatot vett fel" }]);
+    expect((await asUser(USER_A, `update activity_log set summary = 'x'`)).ok).toBe(false);
+    expect((await asUser(USER_A, `delete from activity_log`)).ok).toBe(false);
+  });
+
   it("visit times are private to their user and workspace", async () => {
     expect((await asUser(USER_A, `insert into user_visits (organization_id) values ('${orgA}')`)).ok).toBe(true);
     expect((await asUser(USER_B, `insert into user_visits (organization_id, user_id) values ('${orgB}', '${USER_A}')`)).ok).toBe(false);

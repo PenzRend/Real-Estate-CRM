@@ -5,7 +5,7 @@ import type { CurrentUser } from "@/lib/auth";
 import { onEvent } from "@/lib/automation/events";
 import { createDraft } from "@/lib/contracts/data";
 import { CONTRACT_KINDS, CONTRACT_ORDER, type ContractKind } from "@/lib/contracts/kinds";
-import { insertTasks, saveManualInteraction } from "@/lib/db/activity";
+import { closeDueFollowUps, FOLLOW_UP_CLEARED, insertTasks, saveManualInteraction } from "@/lib/db/activity";
 import { addOffer, createDeal, listDeals, moveDeal } from "@/lib/deals/data";
 import { setTaskStatus } from "@/lib/db/activity";
 import { ensureShare } from "@/lib/shares/data";
@@ -173,7 +173,7 @@ export const actionSchemas = {
   open_page: z.object({
     href: z
       .string()
-      .regex(/^\/(dashboard|summary|clients|properties|deals|tasks|calendar|inbox|interactions|matches|messages|documents|contracts|office|settings|assistant)(\/[\w\-/?=&.%]*)?$/, "an in-app path such as /clients/<id>")
+      .regex(/^\/(dashboard|summary|clients|properties|deals|tasks|calendar|inbox|interactions|matches|messages|documents|contracts|office|settings|assistant|activity)(\/[\w\-/?=&.%]*)?$/, "an in-app path such as /clients/<id>")
       .describe("A page from a tool result (its href) or a screen: /clients, /deals, /tasks, /calendar, /contracts, /documents, /inbox/automation…"),
   }),
 } as const;
@@ -342,8 +342,14 @@ async function addNote(ctx: Ctx, a: z.infer<typeof actionSchemas.add_note>) {
     next_follow_up_at: a.follow_up ? dueAt(a.follow_up) : null,
     task_title: null,
   });
+  // Talked to the client: their call-back / follow-up tasks due by today are done.
+  const closed = (await closeDueFollowUps(ctx.user, a.client_id, { interaction_type: a.type, occurred_at: ctx.now.toISOString() })).filter((t) => t !== FOLLOW_UP_CLEARED);
   ctx.outcome.changed = true;
-  return { done: true, ref: ctx.sources.add("client", a.client_id, client.full_name as string, `/clients/${a.client_id}`) };
+  return {
+    done: true,
+    ...(closed.length ? { follow_up_tasks_marked_done: closed } : {}),
+    ref: ctx.sources.add("client", a.client_id, client.full_name as string, `/clients/${a.client_id}`),
+  };
 }
 
 async function setFollowUp(ctx: Ctx, a: z.infer<typeof actionSchemas.set_follow_up>) {

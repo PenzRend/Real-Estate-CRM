@@ -1,4 +1,5 @@
 import "server-only";
+import { logActivity } from "@/lib/activity-log";
 import { z } from "zod";
 import type { CurrentUser } from "@/lib/auth";
 import { listTasks } from "@/lib/db/activity";
@@ -475,6 +476,34 @@ async function documents(ctx: Ctx, a: z.infer<typeof toolSchemas.find_documents>
   };
 }
 
+/** What the Napló says for each thing the assistant does by itself. */
+const ACTION_LOG: Partial<Record<string, string>> = {
+  create_task: "Feladatot vett fel",
+  add_note: "Rögzítette a beszélgetést",
+  set_follow_up: "Utánkövetést állított be",
+  create_client: "Új ügyfelet vett fel",
+  update_client: "Módosította az ügyfél adatait",
+  create_contract: "Szerződéstervezetet készített",
+  draft_email: "Levelet írt (te küldöd el)",
+  update_task: "Módosított egy feladatot",
+  create_deal: "Ügyletet indított",
+  move_deal: "Továbbléptette az ügyletet",
+  log_offer: "Ajánlatot rögzített",
+  viewing_feedback: "Rögzítette a megtekintés visszajelzését",
+  share_link: "Megosztó linket készített",
+};
+
+async function logAction(ctx: Ctx, name: string, result: Record<string, unknown>) {
+  const label = ACTION_LOG[name];
+  if (!label) return;
+  const source = typeof result.ref === "string" ? ctx.sources.get(result.ref) : undefined;
+  await logActivity(ctx.user, "assistant", source ? `${label}: ${source.label}` : label, source?.href ?? null);
+  const closed = result.follow_up_tasks_marked_done;
+  if (Array.isArray(closed) && closed.length) {
+    await logActivity(ctx.user, "assistant", `Kipipálta, mert beszéltél az ügyféllel: ${closed.join(", ")}`, source?.href ?? null);
+  }
+}
+
 /** Validates the model's arguments and runs one tool. Errors become a message for the model, never an exception. */
 export async function runTool(ctx: Ctx, name: string, rawArgs: unknown): Promise<string> {
   if (!(name in toolSchemas)) return JSON.stringify({ error: `Unknown tool ${name}` });
@@ -492,6 +521,7 @@ export async function runTool(ctx: Ctx, name: string, rawArgs: unknown): Promise
       ? await (actionHandlers[name as ActionName] as (ctx: Required<Ctx>, args: unknown) => Promise<unknown>)({ ...ctx, outcome: ctx.outcome ?? emptyOutcome() }, parsed.data)
       : await (handlers[name as Exclude<ToolName, ActionName>] as (ctx: Ctx, args: unknown) => Promise<unknown>)(ctx, parsed.data);
     if (isAction && ctx.outcome && result && typeof result === "object" && "done" in result && "ref" in result) ctx.outcome.done.push(String(result.ref));
+    if (isAction && result && typeof result === "object" && "done" in result && result.done) await logAction(ctx, name, result as Record<string, unknown>);
     return JSON.stringify(result).slice(0, 30_000);
   } catch (error) {
     console.error("assistant tool failed", name, error instanceof Error ? error.message : error);

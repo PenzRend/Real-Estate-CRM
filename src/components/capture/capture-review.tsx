@@ -1,6 +1,9 @@
 "use client";
 
-import { AlertTriangle, ArrowLeft, CalendarClock, CircleAlert, ListChecks, Sparkles, UserPlus, UserRound } from "lucide-react";
+import { AlertTriangle, ArrowLeft, CalendarClock, CircleAlert, ListChecks, Sparkles, UserPlus, UserRound, Wand2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ASSISTANT_TASK_EVENT, type AssistantTask } from "@/components/assistant/voice-event";
+import { toast } from "@/components/ui/toaster";
 import { useMemo, useState, useTransition } from "react";
 import { saveCaptureAction } from "@/app/(app)/interactions/actions";
 import { Badge } from "@/components/ui/badge";
@@ -58,6 +61,9 @@ export function CaptureReview({
   const [tasks, setTasks] = useState(() =>
     x.tasks.map((t) => ({ checked: true, title: t.title, due: localFrom(t.due_date, t.due_time) })),
   );
+  // What the agent asked Flavio to do (a contract, a status change): the assistant does it after saving.
+  const [requests, setRequests] = useState(() => (x.requests ?? []).map((r) => ({ checked: true, text: r })));
+  const router = useRouter();
   const [overrides, setOverrides] = useState<Record<string, Partial<Record<UpdateKey, FieldState>>>>({});
   const [error, setError] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
@@ -112,11 +118,17 @@ export function CaptureReview({
       next_follow_up_at: nextFollowUp,
       tasks: taskPayload,
       email_id: emailId ?? null,
+      requests: requests.filter((r) => r.checked && r.text.trim()).map((r) => r.text.trim()),
     };
     startSaving(async () => {
-      // Redirects to the client page on success.
       const result = await saveCaptureAction(payload);
-      if (result && !result.ok) setError(result.error);
+      if (!result.ok) return setError(result.error);
+      const closed = [...(result.followUpCleared ? ["a mai utánkövetés"] : []), ...result.closed];
+      if (closed.length) toast({ message: `Kipipálva: ${closed.join(", ")}.` });
+      router.push(result.href);
+      // The assistant panel opens and does what was asked; risky steps wait for "Jóváhagyás" there.
+      const ask = result.ask;
+      if (ask) window.dispatchEvent(new CustomEvent<AssistantTask>(ASSISTANT_TASK_EVENT, { detail: ask }));
     });
   }
 
@@ -256,6 +268,33 @@ export function CaptureReview({
               </p>
             )}
           </Card>
+
+          {requests.length > 0 && (
+            <Card>
+              <CardHeader title="Mentés után ezeket is elintézem" count={requests.length} action={<Wand2 className="size-4 text-accent" />} />
+              <div className="flex flex-col gap-2 p-4">
+                {requests.map((r, i) => (
+                  <label key={i} className="flex items-center gap-3 rounded-xl border border-border px-4 py-3">
+                    <input
+                      type="checkbox"
+                      checked={r.checked}
+                      onChange={(e) => setRequests(requests.map((x, j) => (j === i ? { ...x, checked: e.target.checked } : x)))}
+                      className="size-4 accent-[var(--primary)]"
+                    />
+                    <Input
+                      value={r.text}
+                      onChange={(e) => setRequests(requests.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))}
+                      aria-label="Kérés"
+                      className="h-10 flex-1"
+                    />
+                  </label>
+                ))}
+                <p className="px-1 text-xs text-muted">
+                  Az asszisztens végzi el a mentés után. Amit nehéz visszacsinálni (pl. az ingatlan státusza), azt előbb jóváhagyásra eléd teszi.
+                </p>
+              </div>
+            </Card>
+          )}
 
           {/* Tasks + follow-up */}
           <Card>

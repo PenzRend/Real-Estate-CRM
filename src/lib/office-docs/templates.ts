@@ -1,4 +1,5 @@
 import "server-only";
+import { logActivity } from "@/lib/activity-log";
 import { z } from "zod";
 import { llmConfig } from "@/lib/ai/config";
 import { structuredCall } from "@/lib/ai/structured";
@@ -170,5 +171,6 @@ export async function runAutomaticTemplates(user: CurrentUser, trigger: Exclude<
   for (const t of templates) {
     const r = await generateDocument(user, t.id, ref).catch((e) => ({ ok: false as const, error: e instanceof Error ? e.message : "error" }));
     if (!r.ok) console.error("automatic template failed", t.id, r.error);
+    else await logActivity(user, "automation", `Dokumentum készült sablonból: ${t.name}`, ref.kind === "client" ? `/clients/${ref.id}` : ref.kind === "property" ? `/properties/${ref.id}` : ref.kind === "deal" ? `/deals/${ref.id}` : null);
   }
 }

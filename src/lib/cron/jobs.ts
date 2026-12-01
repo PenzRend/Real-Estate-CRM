@@ -1,4 +1,5 @@
 import "server-only";
+import { logActivity } from "@/lib/activity-log";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { syncMailbox, type Arrival } from "@/lib/mail/sync";
 import { draftReport, dueWeeklyReports, sendReport } from "@/lib/reports/data";
@@ -73,7 +74,7 @@ async function mailJob(admin: SupabaseClient): Promise<JobResult> {
 async function sendDueOutbox(admin: SupabaseClient): Promise<number> {
   const { data: due } = await admin
     .from("email_outbox")
-    .select("id, user_id, organization_id")
+    .select("id, user_id, organization_id, subject, to_email")
     .eq("status", "queued")
     .lte("scheduled_at", new Date().toISOString())
     .order("scheduled_at")
@@ -87,6 +88,9 @@ async function sendDueOutbox(admin: SupabaseClient): Promise<number> {
     }
     const r = await asBackgroundJob(admin, () => sendOutboxItem(user, m.id)).catch(() => ({ ok: false as const }));
     if (r.ok) sent++;
+    await asBackgroundJob(admin, () =>
+      logActivity(user, "automation", r.ok ? `Automatikus levél elküldve: „${m.subject}” → ${m.to_email}` : `Nem sikerült elküldeni az automatikus levelet: „${m.subject}” → ${m.to_email}`, "/inbox"),
+    );
   }
   return sent;
 }
@@ -201,6 +205,7 @@ async function sellerReportsJob(admin: SupabaseClient, now: Date): Promise<JobRe
     await asBackgroundJob(admin, async () => {
       const draft = await draftReport(user, d.propertyId, now);
       const r = draft.ok ? await sendReport(user, draft.report.id, null, now) : draft;
+      await logActivity(user, "automation", r.ok ? "Heti eladói riport elküldve a tulajdonosnak" : `Nem ment el a heti eladói riport: ${r.error}`, `/properties/${d.propertyId}`);
       if (r.ok) sent++;
       else {
         failed++;
@@ -220,6 +225,7 @@ async function viewingRemindersJob(admin: SupabaseClient, now: Date): Promise<Jo
     const user = await jobUser(admin, d.agentId, d.organizationId);
     if (!user) continue;
     const r = await asBackgroundJob(admin, () => sendViewingReminder(user, d.viewingId, now));
+    await asBackgroundJob(admin, () => logActivity(user, "automation", r.ok ? "Megtekintés-emlékeztető elküldve az ügyfélnek a holnapi időpontról" : "Nem ment el a megtekintés-emlékeztető", "/calendar"));
     if (r.ok) sent++;
     else failed++;
   }

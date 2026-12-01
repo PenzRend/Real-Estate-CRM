@@ -129,6 +129,8 @@ export const captureSaveSchema = z.object({
     .max(10),
   /** The imported email this capture came from, marked processed on save. */
   email_id: z.string().regex(UUID).nullable().optional(),
+  /** What the agent asked Flavio to do (a contract, a status change): handed to the assistant after saving. */
+  requests: z.array(z.string().trim().min(1).max(300)).max(8).default([]),
 });
 
 export type CaptureSave = z.infer<typeof captureSaveSchema>;
