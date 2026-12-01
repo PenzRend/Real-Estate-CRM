@@ -1,9 +1,10 @@
 "use client";
 
-import { ArrowUp, Building2, Check, CheckSquare, Compass, FileSignature, FileText, Handshake, Loader2, Mail, MessageSquareText, Mic, RotateCcw, Send, Sparkles, Square, UserRound, X } from "lucide-react";
+import { ArrowUp, Building2, Check, CheckSquare, Compass, FileSignature, FileText, Handshake, Loader2, Mail, Maximize2, MessageSquareText, Mic, Minimize2, RotateCcw, Send, Sparkles, Square, UserRound, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
+import { createPortal } from "react-dom";
 import { askAssistantAction, confirmAssistantAction, finishDraftAction } from "@/app/(app)/assistant/actions";
 import { toast } from "@/components/ui/toaster";
 import type { Confirmation, EmailDraft } from "@/lib/assistant/actions";
@@ -82,18 +83,36 @@ function ConfirmCard({ c }: { c: Confirmation }) {
   );
 }
 
-/** An email the assistant wrote, open for editing like a new message in Gmail: the address goes in Címzett when Flavio has none. */
+/**
+ * An email the assistant wrote, open for editing like a new message in Gmail: it opens in a big
+ * window over the page (the chat panel is too small to write in) and shrinks back into the chat.
+ * The address goes in Címzett when Flavio has none.
+ */
 function ComposeCard({ d }: { d: EmailDraft }) {
   const [to, setTo] = useState(d.to);
   const [subject, setSubject] = useState(d.subject);
   const [body, setBody] = useState(d.body);
   const [state, setState] = useState<"open" | "sent" | "saved" | "dismissed">("open");
+  const [big, setBig] = useState(true);
   const [problem, setProblem] = useState<{ error: string; href: string | null } | null>(null);
   const [busy, start] = useTransition();
   const toRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (!d.to) toRef.current?.focus();
-  }, [d.to]);
+    if (state === "open" && !to) toRef.current?.focus();
+    // Only when the window opens or changes size, not on every keystroke.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [big, state]);
+  useEffect(() => {
+    if (!big || state !== "open") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      // Shrinks the email only; the assistant panel stays open.
+      e.stopPropagation();
+      setBig(false);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [big, state]);
   if (state === "dismissed") return null;
   if (state !== "open") {
     return (
@@ -118,28 +137,38 @@ function ComposeCard({ d }: { d: EmailDraft }) {
       setState(mode === "send" ? "sent" : "saved");
       toast({ message: r.message });
     });
-  const field = "w-full bg-transparent text-sm text-ink outline-none placeholder:text-subtle";
-  return (
-    <div className="pop-in overflow-hidden rounded-2xl border border-border-strong bg-background">
+  const field = cn("w-full bg-transparent text-ink outline-none placeholder:text-subtle", big ? "text-[15px]" : "text-sm");
+  const iconButton = "grid size-7 place-items-center rounded-full text-muted hover:bg-surface hover:text-ink";
+
+  const editor = (
+    <>
       <div className="flex items-center gap-2 border-b border-border bg-surface/60 px-3 py-2">
         <Mail className="size-4 text-muted" />
-        <span className="text-xs font-medium text-ink">Új levél · {d.clientName}</span>
-        <button type="button" onClick={() => setState("dismissed")} className="ml-auto grid size-6 place-items-center rounded-full text-muted hover:bg-surface hover:text-ink" aria-label="Elvetés">
+        <span className={cn("min-w-0 flex-1 truncate font-medium text-ink", big ? "text-sm" : "text-xs")}>Új levél · {d.clientName}</span>
+        <button type="button" onClick={() => setBig((b) => !b)} className={iconButton} aria-label={big ? "Kis méret" : "Nagy ablakban"} title={big ? "Kis méret (Esc)" : "Nagy ablakban"}>
+          {big ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+        </button>
+        <button type="button" onClick={() => setState("dismissed")} className={iconButton} aria-label="Elvetés" title="Elvetés">
           <X className="size-3.5" />
         </button>
       </div>
-      <label className={cn("flex items-center gap-2 border-b px-3 py-2", !to ? "border-accent/40 bg-accent-soft/30" : "border-border")}>
+      <label className={cn("flex items-center gap-2 border-b px-3 py-2", big && "px-5 py-2.5", !to ? "border-accent/40 bg-accent-soft/30" : "border-border")}>
         <span className="w-14 shrink-0 text-xs text-muted">Címzett</span>
         <input ref={toRef} type="email" inputMode="email" autoComplete="off" value={to} onChange={(e) => setTo(e.target.value)} placeholder="Írd be az e-mail-címet" className={field} />
       </label>
-      {!d.to && <p className="border-b border-border px-3 py-1.5 text-[11px] text-muted">Ennek az ügyfélnek nincs e-mail-címe a Flavióban; amit ide írsz, elmentem hozzá.</p>}
-      <label className="flex items-center gap-2 border-b border-border px-3 py-2">
+      {!d.to && <p className={cn("border-b border-border px-3 py-1.5 text-[11px] text-muted", big && "px-5")}>Ennek az ügyfélnek nincs e-mail-címe a Flavióban; amit ide írsz, elmentem hozzá.</p>}
+      <label className={cn("flex items-center gap-2 border-b border-border px-3 py-2", big && "px-5 py-2.5")}>
         <span className="w-14 shrink-0 text-xs text-muted">Tárgy</span>
         <input value={subject} onChange={(e) => setSubject(e.target.value)} className={field} />
       </label>
-      <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={Math.min(14, Math.max(6, body.split("\n").length + 1))} className={cn(field, "block resize-y px-3 py-2.5 leading-relaxed")} />
+      <textarea
+        value={body}
+        onChange={(e) => setBody(e.target.value)}
+        rows={big ? undefined : Math.min(14, Math.max(6, body.split("\n").length + 1))}
+        className={cn(field, "block leading-relaxed", big ? "min-h-0 flex-1 resize-none px-5 py-4" : "resize-y px-3 py-2.5")}
+      />
       {problem && (
-        <p className="border-t border-border px-3 py-2 text-xs text-danger">
+        <p className={cn("border-t border-border px-3 py-2 text-xs text-danger", big && "px-5")}>
           {problem.error}{" "}
           {problem.href && (
             <a href={problem.href} className="font-medium text-accent underline">
@@ -148,22 +177,43 @@ function ComposeCard({ d }: { d: EmailDraft }) {
           )}
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-2 border-t border-border px-3 py-2.5">
+      <div className={cn("flex flex-wrap items-center gap-2 border-t border-border px-3 py-2.5", big && "px-5 py-3")}>
         <button
           type="button"
           disabled={busy || !to.trim()}
           onClick={() => finish("send")}
-          className="inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-1.5 text-xs font-medium text-white hover:bg-primary-hover disabled:opacity-50"
+          className={cn("inline-flex items-center gap-1.5 rounded-full bg-primary font-medium text-white hover:bg-primary-hover disabled:opacity-50", big ? "px-5 py-2 text-sm" : "px-4 py-1.5 text-xs")}
         >
           {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Send className="size-3.5" />} Küldés
         </button>
-        <button type="button" disabled={busy || !to.trim()} onClick={() => finish("outbox")} className="rounded-full px-3 py-1.5 text-xs font-medium text-muted hover:text-ink disabled:opacity-50">
+        <button type="button" disabled={busy || !to.trim()} onClick={() => finish("outbox")} className={cn("rounded-full px-3 py-1.5 font-medium text-muted hover:text-ink disabled:opacity-50", big ? "text-sm" : "text-xs")}>
           Mentés később küldésre
         </button>
         {!to.trim() && <span className="text-[11px] text-subtle">Írd be a címzettet a küldéshez.</span>}
       </div>
-    </div>
+    </>
   );
+
+  // Drafts only arrive from an answer in the browser, so there is a document to portal into.
+  if (big && typeof document !== "undefined") {
+    return (
+      <>
+        {/* What stays in the chat while the big window is open. */}
+        <button type="button" onClick={() => setBig(true)} className="flex w-full items-center gap-2 rounded-2xl border border-border bg-surface/60 px-3 py-2 text-left text-xs text-muted hover:text-ink">
+          <Mail className="size-4" /> <span className="min-w-0 flex-1 truncate">Új levél · {d.clientName}: {subject}</span>
+        </button>
+        {createPortal(
+          <div className="fixed inset-0 z-50 flex items-stretch justify-center bg-ink/30 sm:items-center sm:p-6" onMouseDown={(e) => e.target === e.currentTarget && setBig(false)}>
+            <div role="dialog" aria-label={`Új levél: ${d.clientName}`} className="pop-in flex w-full flex-col overflow-hidden bg-background shadow-float sm:h-[min(760px,calc(100dvh-3rem))] sm:max-w-3xl sm:rounded-3xl sm:border sm:border-border">
+              {editor}
+            </div>
+          </div>,
+          document.body,
+        )}
+      </>
+    );
+  }
+  return <div className="pop-in overflow-hidden rounded-2xl border border-border-strong bg-background">{editor}</div>;
 }
 
 function Cite({ source, n }: { source: Source | undefined; n: number }) {

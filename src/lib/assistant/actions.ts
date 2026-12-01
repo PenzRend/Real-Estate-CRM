@@ -14,7 +14,7 @@ import { DEAL_STAGES, stageLabels, type DealStage } from "@/lib/deals/logic";
 import { zonedLocalToUtc } from "@/lib/i18n/timezone";
 import { decryptToken, encryptToken, isMailCryptoConfigured } from "@/lib/mail/crypto";
 import { sendNewEmail } from "@/lib/mail/send";
-import { spokenAddress } from "./address";
+import { spokenAddress, withListingLink } from "./address";
 import { createClient } from "@/lib/supabase/server";
 import { bookViewing, cancelViewing, saveFeedback, updateViewing } from "@/lib/viewings/data";
 import type { SourceRegistry } from "./tools";
@@ -109,7 +109,7 @@ export const actionSchemas = {
     client_id: UUID,
     subject: z.string().min(2).max(300),
     body: z.string().min(2).max(10_000).describe("The whole email in Hungarian (formal 'Ön'), with greeting and the agent's name as signature."),
-    property_id: UUID.optional(),
+    property_id: UUID.optional().describe("The listing the email is about: Flavio puts its share link (photos, details) in the email, so write no link or placeholder yourself."),
     to_email: z
       .string()
       .max(200)
@@ -449,10 +449,22 @@ async function draftEmail(ctx: Ctx, a: z.infer<typeof actionSchemas.draft_email>
   const client = await clientName(ctx.user, a.client_id);
   if (!client) return { error: "Unknown client." };
   const to = spokenAddress(a.to_email) || (client.email as string | null) || "";
-  ctx.outcome.drafts.push({ clientId: a.client_id, clientName: client.full_name as string, propertyId: a.property_id ?? null, to, subject: a.subject, body: a.body });
+  // An email about a listing carries its real share link (the AI only writes "[link]" or nothing).
+  let body = a.body;
+  let linked = false;
+  if (a.property_id && (await propertyTitle(ctx.user, a.property_id))) {
+    try {
+      body = withListingLink(body, (await ensureShare(ctx.user, a.property_id)).url);
+      linked = true;
+    } catch (e) {
+      console.error("draftEmail: share link failed", e instanceof Error ? e.message : e);
+    }
+  }
+  ctx.outcome.drafts.push({ clientId: a.client_id, clientName: client.full_name as string, propertyId: a.property_id ?? null, to, subject: a.subject, body });
   return {
     done: true,
     sent: false,
+    ...(linked ? { link: "The listing's share link is in the email." } : {}),
     note: to
       ? "The email is open in an editor under your answer. Say in one short sentence that it is ready to check and send. Do not repeat its text."
       : "The email is open in an editor under your answer, with an empty 'Címzett' field: Flavio has no email address for this client. Say in one short sentence that it is ready and the agent only needs to type the address in Címzett (it is then saved on the client). Do not repeat its text.",
