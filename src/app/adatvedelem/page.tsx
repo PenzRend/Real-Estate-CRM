@@ -1,62 +1,59 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import type { ReactNode } from "react";
-import { Logo } from "@/components/app-shell/logo";
+import { A, LegalPage, List, OperatorDetails, Section } from "@/components/legal/legal-page";
+import { LEGAL } from "@/lib/legal";
 
 // Public privacy policy for the CRM and its import extension (the Chrome Web
 // Store and Google's OAuth review both link here). Every statement describes
-// what the code does; the controller's details come from the environment.
+// what the code does; the operator's details come from @/lib/legal.
 
 export const metadata: Metadata = {
   title: { absolute: "Adatkezelési tájékoztató – Flavio" },
   description: "Milyen adatokat kezel a Flavio és az importáló böngészőbővítmény, mire használja, és kinek adja át.",
 };
 
-const UPDATED = "2026. november 14.";
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="flex flex-col gap-3">
-      <h2 className="text-lg font-semibold tracking-[-0.02em] text-ink">{title}</h2>
-      <div className="flex flex-col gap-3 text-[15px] leading-relaxed text-text">{children}</div>
-    </section>
-  );
-}
+const UPDATED = "2026. december 1.";
 
 export default function PrivacyPage() {
-  const controller = process.env.PRIVACY_CONTROLLER || "[Adatkezelő neve és címe – kitöltendő]";
-  const contact = process.env.PRIVACY_EMAIL || null;
   return (
-    <div className="min-h-dvh bg-background">
-      <header className="mx-auto flex max-w-3xl items-center justify-between px-4 py-6 sm:px-6">
-        <Logo href="/" />
-        <Link href="/login" className="text-sm text-muted hover:text-ink">
-          Belépés
-        </Link>
-      </header>
-      <main className="mx-auto flex max-w-3xl flex-col gap-10 px-4 pb-20 pt-6 sm:px-6">
-        <div className="flex flex-col gap-2">
-          <h1 className="text-3xl font-semibold tracking-[-0.03em] text-ink">Adatkezelési tájékoztató</h1>
-          <p className="text-sm text-muted">Utolsó módosítás: {UPDATED}</p>
-        </div>
+    <LegalPage title="Adatkezelési tájékoztató" updated={UPDATED}>
+        <Section title="Ki kezeli az adatokat?">
+          <p>A Flavio ingatlanosoknak készült ügyfélkezelő (CRM). Üzemeltetője:</p>
+          <OperatorDetails />
+          <p>Az adatokkal kapcsolatban két szerepünk van:</p>
+          <List>
+            <li>
+              <b>Adatkezelőként</b> kezeljük a Flavio-fiókok adatait (név, e-mail-cím, belépés), a számlázási és fizetési adatokat, valamint a
+              kapcsolattartás során kapott leveleket.
+            </li>
+            <li>
+              <b>Adatfeldolgozóként</b> tároljuk és dolgozzuk fel mindazt, amit az ingatlanos (a munkaterület) visz fel: ügyfelek, ingatlanok, levelek,
+              jegyzetek, megtekintések, azonosítási adatok. Ezeknek az adatoknak az ingatlanos vagy az irodája az adatkezelője; a feldolgozás feltételeit
+              az <A href="/adatfeldolgozas">Adatfeldolgozási feltételek</A> rögzítik. Ha egy ingatlanos ügyfele vagy, az adataiddal kapcsolatos kérésedet
+              elsősorban az ingatlanoshoz intézd; ha hozzánk írsz, továbbítjuk neki.
+            </li>
+          </List>
+          <p>Minden munkaterület csak a saját adatait látja.</p>
+        </Section>
 
-        <Section title="Kié az adat, ki kezeli?">
-          <p>
-            A Flavio ingatlanosoknak készült ügyfélkezelő (CRM). Az adatkezelő: {controller}
-            {contact && (
-              <>
-                , e-mail:{" "}
-                <a href={`mailto:${contact}`} className="font-medium text-accent hover:underline">
-                  {contact}
-                </a>
-              </>
-            )}
-            .
-          </p>
-          <p>
-            Az ügyfelek, ingatlanok és levelek adatait az ingatlanos (a munkaterület) viszi fel; ezekért ő felel, a Flavio az ő megbízásából tárolja és dolgozza fel
-            őket. Minden munkaterület csak a saját adatait látja.
-          </p>
+        <Section title="Mire és milyen jogalapon?">
+          <List>
+            <li>
+              <b>A szolgáltatás nyújtása</b> (fiók, belépés, a munkaterület adatainak tárolása és a funkciók működése): a szerződés teljesítése
+              (GDPR 6. cikk (1) b) pont).
+            </li>
+            <li>
+              <b>Számlázás és könyvelés</b>: jogi kötelezettség (GDPR 6. cikk (1) c) pont; a számvitelről szóló 2000. évi C. törvény, az általános
+              forgalmi adóról szóló 2007. évi CXXVII. törvény).
+            </li>
+            <li>
+              <b>Biztonság és visszaélések megelőzése</b> (belépési naplók, hibanaplók): jogos érdek (GDPR 6. cikk (1) f) pont).
+            </li>
+            <li>
+              <b>Kapcsolattartás</b> (a hozzánk írt levelek megválaszolása, a szolgáltatással kapcsolatos értesítések): a szerződés teljesítése, illetve
+              jogos érdek.
+            </li>
+          </List>
+          <p>Hírlevelet és marketingcélú levelet nem küldünk. Automatizált döntéshozatal vagy profilalkotás nem történik.</p>
         </Section>
 
         <Section title="Milyen adatokat kezelünk?">
@@ -149,14 +146,15 @@ export default function PrivacyPage() {
         </Section>
 
         <Section title="Kik dolgoznak az adatokkal?">
-          <ul className="list-disc pl-5">
-            <li>Supabase: adatbázis, fájltárolás és bejelentkezés.</li>
-            <li>A tárhelyszolgáltató, ahol a Flavio fut.</li>
+          <p>Az alábbi szolgáltatókat (adatfeldolgozókat) vesszük igénybe:</p>
+          <List>
+            <li>Supabase Inc.: adatbázis, fájltárolás és bejelentkezés, a bejelentkezéshez kapcsolódó levelek (megerősítés, jelszó-visszaállítás) küldése.</li>
+            <li>Vercel Inc.: a Flavio futtatása (tárhely).</li>
             <li>
-              AI-szolgáltatók: a Groq (diktálás szövegre írása és az AI-funkciók), tartaléknak pedig a Google Gemini, ha a Groq épp nem érhető el. Az ingatlanos
-              által indított AI-funkciókhoz – kitöltés, összefoglaló, válaszvázlat, diktálás, okmányfotó beolvasása – megkapják az ehhez szükséges szöveget, hangfelvételt vagy fotót (okmányfotót csak a Groq). A Groq a
-              kéréseket nem tárolja (nulla adatmegőrzés), a hangfelvételt és az okmányfotót mi sem mentjük el. Mindkét szolgáltató amerikai cég, ezért az adat az EU-n kívül is
-              feldolgozásra kerülhet, az uniós adatvédelmi szabályok szerinti garanciákkal. Az eredményt az ingatlanos ellenőrzi, mielőtt bármi mentődne vagy elmenne.
+              AI-szolgáltatók: a Groq, Inc. (diktálás szövegre írása és az AI-funkciók), tartaléknak pedig a Google Gemini, ha a Groq épp nem érhető el. Az
+              ingatlanos által indított AI-funkciókhoz – kitöltés, összefoglaló, válaszvázlat, asszisztens, diktálás, okmányfotó beolvasása – megkapják az ehhez
+              szükséges szöveget, hangfelvételt vagy fotót (okmányfotót csak a Groq). A Groq a kéréseket nem tárolja (nulla adatmegőrzés), a hangfelvételt és az
+              okmányfotót mi sem mentjük el. Az eredményt az ingatlanos ellenőrzi, mielőtt bármi mentődne vagy elmenne.
             </li>
             <li>
               Barion Payment Zrt.: az előfizetés díjának kártyás fizetése. A kártyaadatot a Barion kezeli és őrzi (az ismétlődő levonáshoz is); hozzánk csak a fizetés
@@ -164,18 +162,53 @@ export default function PrivacyPage() {
             </li>
             <li>Google és Microsoft: csak összekapcsolt fiók esetén, a fenti célokra.</li>
             <li>Az ingatlanos saját levelezési szolgáltatója (céges tárhely, iCloud…): csak bekötött postafiók esetén, a levelek lekéréséhez és küldéséhez.</li>
-          </ul>
+          </List>
+          <p>
+            A Supabase, a Vercel, a Groq és a Google amerikai cég, ezért az adat az Európai Unión kívül is feldolgozásra kerülhet. Ilyenkor az átadás az
+            EU–USA adatvédelmi keretrendszer szerinti megfelelőségi határozaton vagy az Európai Bizottság általános szerződési feltételein (SCC) alapul.
+          </p>
           <p>Adatot nem adunk el, és hirdetési célra nem használunk.</p>
         </Section>
 
-        <Section title="Meddig tároljuk, és milyen jogaid vannak?">
+        <Section title="Sütik">
           <p>
-            Az adatokat a fiók megszűnéséig tároljuk, vagy amíg az ingatlanos nem törli őket. Kérheted az adataid másolatát, helyesbítését, törlését,
-            kezelésének korlátozását, és tiltakozhatsz a kezelésük ellen{contact ? <> a fenti e-mail-címen</> : null}. Ha úgy érzed, jogsértés történt, a
-            Nemzeti Adatvédelmi és Információszabadság Hatósághoz (NAIH) fordulhatsz.
+            Csak a működéshez szükséges sütiket használunk: a bejelentkezés megőrzéséhez, a kiválasztott munkaterület megjegyzéséhez, és regisztrációkor egy
+            napig az e-mail-cím javításához. Ezekhez nem kell hozzájárulás. Analitikai, hirdetési vagy követő sütit nem használunk.
           </p>
         </Section>
-      </main>
-    </div>
+
+        <Section title="Meddig tároljuk?">
+          <List>
+            <li>A fiók és a munkaterület adatait a szerződés fennállásáig, vagy amíg az ingatlanos nem törli őket.</li>
+            <li>
+              A szerződés megszűnése után a munkaterület adatait 30 napig még letöltheti a tulajdonos, utána töröljük őket; a biztonsági mentésekből további
+              legfeljebb 30 napon belül tűnnek el.
+            </li>
+            <li>A pénzmosás elleni azonosítás adatait a Pmt. szerinti ideig (8 év), a fent leírtak szerint.</li>
+            <li>A számlákat és a hozzájuk tartozó adatokat a számviteli törvény szerint 8 évig.</li>
+            <li>A hibanaplókat legfeljebb 30 napig.</li>
+          </List>
+        </Section>
+
+        <Section title="Biztonság">
+          <p>
+            Az adatok titkosított kapcsolaton (HTTPS) utaznak. Az adatbázis minden sorát munkaterület szerinti hozzáférés-szabály védi, így egy iroda csak a
+            saját adatait érheti el. A postafiókok és naptárak jelszavait, belépési kulcsait, valamint a pénzmosás elleni azonosítás adatait külön titkosítva
+            tároljuk. Az adatbázisról rendszeres biztonsági mentés készül.
+          </p>
+        </Section>
+
+        <Section title="Milyen jogaid vannak?">
+          <p>
+            Kérheted az adataid másolatát (hozzáférés), helyesbítését, törlését, kezelésének korlátozását és hordozhatóságát, és tiltakozhatsz a jogos érdeken
+            alapuló kezelés ellen. Kérésedet a <A href={`mailto:${LEGAL.email}`}>{LEGAL.email}</A> címre küldd; legfeljebb egy hónapon belül válaszolunk.
+            A munkaterület tulajdonosa az összes adatot bármikor letöltheti Excel-fájlban a Beállítások oldalon.
+          </p>
+          <p>
+            Ha úgy érzed, jogsértés történt, a Nemzeti Adatvédelmi és Információszabadság Hatósághoz (NAIH, 1055 Budapest, Falk Miksa utca 9–11., naih.hu)
+            fordulhatsz panasszal, vagy bírósághoz is fordulhatsz.
+          </p>
+        </Section>
+    </LegalPage>
   );
 }

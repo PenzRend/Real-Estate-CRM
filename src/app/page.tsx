@@ -517,10 +517,11 @@ export default function LandingPage() {
 
       <footer className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 py-10 text-sm text-muted sm:flex-row sm:px-6">
         <Logo href="/" />
-        <nav className="flex gap-5">
+        <nav className="flex flex-wrap justify-center gap-x-5 gap-y-2">
           <a href="#funkciok" className="hover:text-ink">Funkciók</a>
           <a href="#gyik" className="hover:text-ink">GYIK</a>
           <Link href="/login" className="hover:text-ink">Belépés</Link>
+          <Link href="/aszf" className="hover:text-ink">ÁSZF</Link>
           <Link href="/adatvedelem" className="hover:text-ink">Adatvédelem</Link>
         </nav>
         <p>© Flavio</p>

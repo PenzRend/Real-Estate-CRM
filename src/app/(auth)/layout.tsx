@@ -14,6 +14,10 @@ export default function AuthLayout({ children }: LayoutProps<"/">) {
           <Link href="/adatvedelem" className="underline underline-offset-2 hover:text-ink">
             Adatvédelem
           </Link>
+          {" · "}
+          <Link href="/aszf" className="underline underline-offset-2 hover:text-ink">
+            ÁSZF
+          </Link>
         </p>
       </div>
 

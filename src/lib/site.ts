@@ -19,6 +19,8 @@ export function siteUrl() {
 export const PUBLIC_PAGES = [
   { path: "/", priority: 1, changeFrequency: "weekly" as const },
   { path: "/adatvedelem", priority: 0.3, changeFrequency: "yearly" as const },
+  { path: "/aszf", priority: 0.3, changeFrequency: "yearly" as const },
+  { path: "/adatfeldolgozas", priority: 0.2, changeFrequency: "yearly" as const },
   { path: "/signup", priority: 0.5, changeFrequency: "yearly" as const },
   { path: "/login", priority: 0.2, changeFrequency: "yearly" as const },
 ];

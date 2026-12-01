@@ -139,6 +139,24 @@ export function SignupForm({ next, email, code }: { next?: string; email?: strin
           />
         </Field>
       )}
+      <label className="flex items-start gap-2.5 text-sm leading-snug text-muted">
+        <input type="checkbox" name="terms" required className="mt-0.5 size-4 shrink-0 accent-primary" />
+        <span>
+          Elfogadom az{" "}
+          <a href="/aszf" target="_blank" className="font-medium text-ink underline underline-offset-2">
+            ÁSZF-et
+          </a>{" "}
+          és az{" "}
+          <a href="/adatfeldolgozas" target="_blank" className="font-medium text-ink underline underline-offset-2">
+            Adatfeldolgozási feltételeket
+          </a>
+          , és megismertem az{" "}
+          <a href="/adatvedelem" target="_blank" className="font-medium text-ink underline underline-offset-2">
+            Adatkezelési tájékoztatót
+          </a>
+          .
+        </span>
+      </label>
       <Button type="submit" size="lg" className="mt-1 w-full" disabled={pending}>
         {pending ? "Fiók létrehozása…" : "Regisztráció"}
       </Button>

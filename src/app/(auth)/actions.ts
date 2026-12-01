@@ -1,5 +1,6 @@
 "use server";
 
+import { TERMS_VERSION } from "@/lib/legal";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -50,12 +51,14 @@ export async function signUp(_: AuthFormState, formData: FormData): Promise<Auth
       email,
       password: newPassword,
       signup_code: z.string().trim().toUpperCase().max(20),
+      terms: z.literal("on", { error: "A regisztrációhoz fogadd el az ÁSZF-et és az Adatfeldolgozási feltételeket." }),
     })
     .safeParse({
       full_name: formData.get("full_name"),
       email: formData.get("email"),
       password: formData.get("password"),
       signup_code: formData.get("signup_code") ?? "",
+      terms: formData.get("terms"),
     });
   const values = {
     email: String(formData.get("email") ?? ""),
@@ -79,7 +82,8 @@ export async function signUp(_: AuthFormState, formData: FormData): Promise<Auth
     email: parsed.data.email,
     password: parsed.data.password,
     options: {
-      data: { full_name: parsed.data.full_name, ...(code && { signup_code: code }) },
+      // Which ÁSZF and DPA version the account accepted, and when.
+      data: { full_name: parsed.data.full_name, ...(code && { signup_code: code }), terms_version: TERMS_VERSION, terms_accepted_at: new Date().toISOString() },
       emailRedirectTo: `${await siteOrigin()}/auth/confirm?next=${encodeURIComponent(next)}`,
     },
   });
