@@ -1,7 +1,7 @@
 import "server-only";
 import type { CurrentUser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { gmail, MailAccessRevoked } from "./google";
+import { gmail, GmailError, MailAccessRevoked } from "./google";
 import { browseImap, ImapUnreachable, readImapMessage, type ImapMeta } from "./imap";
 import { browseOutlook, graphAddress, outlookBody, outlookMessage, type GraphMessage } from "./microsoft";
 import { stripQuotedReply, type Address } from "./parse";
@@ -54,6 +54,10 @@ function failure(error: unknown, provider: MailProvider): { ok: false; error: st
   if (error instanceof MailAccessRevoked) return { ok: false, error: accessEndedMessage(provider) };
   if (error instanceof ImapUnreachable) return { ok: false, error: error.message };
   console.error("mail browse failed", error instanceof Error ? error.message : error);
+  if (error instanceof GmailError && error.status === 429) return { ok: false, error: "A Gmail most túl sok kérést kapott. Várj egy percet, és próbáld újra." };
+  if (error instanceof GmailError && error.status === 403)
+    return { ok: false, error: "A Gmail nem engedi olvasni a leveleket. Válaszd le, majd kapcsold össze újra a postafiókot, és engedélyezd az olvasást." };
+  if (error instanceof Error && error.name === "TimeoutError") return { ok: false, error: "A postafiók túl lassan válaszolt. Próbáld újra." };
   return { ok: false, error: "A levelek most nem érhetők el. Próbáld újra." };
 }
 

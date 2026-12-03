@@ -11,6 +11,17 @@ export const CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events";
 
 export class MailAccessRevoked extends Error {}
 export class MailSendNotAllowed extends Error {}
+/** Any other refusal from Gmail, with its HTTP status (403 no permission, 404 gone, 429 too many requests). */
+export class GmailError extends Error {
+  constructor(
+    readonly status: number,
+    path: string,
+  ) {
+    super(`Gmail API returned ${status} for ${path}`);
+  }
+}
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Where to land after consent: an app path only, never another site. */
 export function safeNext(value: string | null) {
@@ -94,14 +105,20 @@ export async function revokeToken(token: string) {
   }).catch(() => undefined);
 }
 
+/** One Gmail API call. Busy answers (429, 5xx) are retried twice, waiting as Gmail asks (at most a few seconds). */
 export async function gmail<T>(path: string, accessToken: string): Promise<T> {
-  const res = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/${path}`, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-    signal: AbortSignal.timeout(20_000),
-  });
-  if (res.status === 401) throw new MailAccessRevoked("Gmail rejected the access token");
-  if (!res.ok) throw new Error(`Gmail API returned ${res.status} for ${path.split("?")[0]}`);
-  return (await res.json()) as T;
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/${path}`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (res.status === 401) throw new MailAccessRevoked("Gmail rejected the access token");
+    if (res.ok) return (await res.json()) as T;
+    const busy = res.status === 429 || res.status >= 500;
+    if (!busy || attempt >= 2) throw new GmailError(res.status, path.split("?")[0]);
+    const after = Number(res.headers.get("retry-after"));
+    await wait(Number.isFinite(after) && after > 0 ? Math.min(after, 5) * 1000 : 500 * 2 ** attempt + Math.random() * 300);
+  }
 }
 
 /** Sends a MIME message (base64url) as the signed-in Gmail user, optionally in an existing thread. */

@@ -2,7 +2,7 @@ import "server-only";
 import type { CurrentUser } from "@/lib/auth";
 import { db } from "@/lib/supabase/db";
 import { decryptToken, encryptToken } from "./crypto";
-import { gmail, MailAccessRevoked, refreshAccessToken, revokeToken } from "./google";
+import { gmail, GmailError, MailAccessRevoked, refreshAccessToken, revokeToken } from "./google";
 import { ImapUnreachable, openImapReader } from "./imap";
 import type { ServerSettings } from "./imap-settings";
 import { graphAddress, listOutlookMessages, outlookBody, refreshMicrosoftToken, type GraphMessage } from "./microsoft";
@@ -170,16 +170,26 @@ function gmailSource(token: string): Source {
   };
 }
 
-/** Headers of Gmail messages, one request each. */
+/** Gmail refuses too many requests at once from one user: headers are fetched this many at a time. */
+const GMAIL_PARALLEL = 5;
+
+/** Headers of Gmail messages, one request each, a few at a time. A message deleted meanwhile is left out. */
 export async function gmailMetas(token: string, ids: string[]): Promise<Meta[]> {
-  const messages = await Promise.all(
-    ids.map((id) =>
-      gmail<GmailMessage>(
-        `messages/${encodeURIComponent(id)}?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Subject&metadataHeaders=Reply-To`,
-        token,
+  const messages: GmailMessage[] = [];
+  for (let i = 0; i < ids.length; i += GMAIL_PARALLEL) {
+    const batch = await Promise.all(
+      ids.slice(i, i + GMAIL_PARALLEL).map((id) =>
+        gmail<GmailMessage>(
+          `messages/${encodeURIComponent(id)}?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Subject&metadataHeaders=Reply-To`,
+          token,
+        ).catch((e: unknown) => {
+          if (e instanceof GmailError && e.status === 404) return null;
+          throw e;
+        }),
       ),
-    ),
-  );
+    );
+    messages.push(...batch.filter((m): m is GmailMessage => m !== null));
+  }
   return messages.map((m) => {
     const payload = m.payload ?? {};
     return {
