@@ -21,6 +21,14 @@ const SIGN_OFF = /^\s*(?:üdvözlettel|tisztelettel|köszönettel|szívélyes ü
  * The listing's real share link in the email: in place of any placeholder, else
  * before the sign-off (or at the end) unless the link is already there.
  */
+/** True when the text holds a link placeholder ("[link]") rather than an address. */
+export function hasLinkPlaceholder(body: string): boolean {
+  LINK_PLACEHOLDER.lastIndex = 0;
+  const found = LINK_PLACEHOLDER.test(body);
+  LINK_PLACEHOLDER.lastIndex = 0;
+  return found;
+}
+
 export function withListingLink(body: string, url: string): string {
   if (body.includes(url)) return body.replace(LINK_PLACEHOLDER, "").replace(/[ \t]+\n/g, "\n");
   if (LINK_PLACEHOLDER.test(body)) {

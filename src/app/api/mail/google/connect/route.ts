@@ -10,9 +10,10 @@ const OAUTH_COOKIE = "mail_oauth";
 
 /**
  * Starts "Connect Gmail": PKCE + state in a short-lived, http-only cookie.
- * `?send=1` also asks for the send permission, `?calendar=1` for the
- * Calendar permission (each granted on top of reading); `?mailbox=<id>` asks
- * them for that connected Gmail account.
+ * Reading, sending and the calendar are asked for together, so the agent
+ * agrees once (Google lets them untick any; the callback stores what was
+ * granted). `?send=1` / `?calendar=1` make that permission required (the
+ * callback reports it if unticked); `?mailbox=<id>` asks for that account.
  */
 export async function GET(request: NextRequest) {
   const user = await getCurrentUser();
@@ -32,7 +33,7 @@ export async function GET(request: NextRequest) {
   const mailboxId = request.nextUrl.searchParams.get("mailbox");
   const existing = mailboxId ? (await listMailboxes(user).catch(() => [])).find((m) => m.id === mailboxId && m.provider === "gmail") : undefined;
   const response = NextResponse.redirect(
-    googleAuthUrl({ redirectUri: `${origin}/api/mail/google/callback`, state, codeChallenge: challenge, send, calendar, loginHint: existing?.email_address ?? null }),
+    googleAuthUrl({ redirectUri: `${origin}/api/mail/google/callback`, state, codeChallenge: challenge, send: true, calendar: true, loginHint: existing?.email_address ?? null }),
   );
   response.cookies.set(OAUTH_COOKIE, JSON.stringify({ state, verifier, send, calendar, next }), {
     httpOnly: true,
