@@ -79,5 +79,8 @@ export async function GET(request: NextRequest) {
     const { added, problem } = await syncPendingToCalendar(user, new Date()).catch(() => ({ added: 0, problem: "failed" as const }));
     return back(origin, `calendar_enabled=${added}${problem ? `&calendar_problem=${problem}` : ""}`, safeNext(saved.next ?? null));
   }
-  return saved.send ? back(origin, "send_enabled=1", safeNext(saved.next ?? null)) : back(origin, "connected=1");
+  if (saved.send) return back(origin, "send_enabled=1", safeNext(saved.next ?? null));
+  // A first connection asks for the calendar too: viewings booked before go in now (nothing happens without the permission).
+  await syncPendingToCalendar(user, new Date()).catch(() => undefined);
+  return back(origin, "connected=1");
 }

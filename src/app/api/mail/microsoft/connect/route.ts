@@ -11,9 +11,10 @@ const OAUTH_COOKIE = "mail_oauth_ms";
 
 /**
  * Starts "Connect Outlook": PKCE + state in a short-lived, http-only cookie.
- * `?send=1` / `?calendar=1` add those permissions to the connected account
- * `?mailbox=<id>`; permissions it already has are asked for again so the new
- * token keeps them. Without a mailbox the agent picks an account.
+ * Reading, sending and the calendar are asked for together, so the agent
+ * agrees once; the callback stores what was granted. `?send=1` /
+ * `?calendar=1` make that permission required, `?mailbox=<id>` asks for that
+ * account. Without a mailbox the agent picks an account.
  */
 export async function GET(request: NextRequest) {
   const user = await getCurrentUser();
@@ -24,8 +25,6 @@ export async function GET(request: NextRequest) {
 
   const mailboxId = request.nextUrl.searchParams.get("mailbox");
   const outlook = mailboxId ? ((await listMailboxes(user).catch(() => [])).find((m) => m.id === mailboxId && m.provider === "outlook") ?? null) : null;
-  const send = request.nextUrl.searchParams.get("send") === "1" || Boolean(outlook?.can_send);
-  const calendar = request.nextUrl.searchParams.get("calendar") === "1" || Boolean(outlook?.can_calendar);
   const next = safeNext(request.nextUrl.searchParams.get("next"));
 
   const state = randomBytes(24).toString("base64url");
@@ -37,8 +36,9 @@ export async function GET(request: NextRequest) {
       redirectUri: `${origin}/api/mail/microsoft/callback`,
       state,
       codeChallenge: challenge,
-      send,
-      calendar,
+      // Asked for together, so the agent agrees once; the callback stores what was granted.
+      send: true,
+      calendar: true,
       loginHint: outlook?.email_address ?? null,
     }),
   );
@@ -47,7 +47,7 @@ export async function GET(request: NextRequest) {
     JSON.stringify({
       state,
       verifier,
-      scopes: microsoftScopes({ send, calendar }),
+      scopes: microsoftScopes({ send: true, calendar: true }),
       send: request.nextUrl.searchParams.get("send") === "1",
       calendar: request.nextUrl.searchParams.get("calendar") === "1",
       next,
