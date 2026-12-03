@@ -26,11 +26,14 @@ function NavList({
   onNavigate,
   items = navItems,
   label = "Fő navigáció",
+  roomy = false,
 }: {
   pathname: string | null;
   onNavigate?: () => void;
   items?: NavItem[];
   label?: string;
+  /** The phone menu: rows tall enough for a thumb. */
+  roomy?: boolean;
 }) {
   // The clicked item lights up at once, before its page has loaded; it is dropped as soon as the URL changes.
   const [clicked, setClicked] = useState<{ href: string; on: string | null } | null>(null);
@@ -50,11 +53,12 @@ function NavList({
               }}
               aria-current={active ? "page" : undefined}
               className={cn(
-                "flex items-center gap-3 rounded-full px-3.5 py-2 text-sm transition-colors",
+                "flex items-center gap-3 rounded-full px-3.5 transition-colors",
+                roomy ? "py-3 text-[15px]" : "py-2 text-sm",
                 active ? "bg-surface-strong font-medium text-ink" : "text-muted hover:bg-surface hover:text-ink",
               )}
             >
-              <Icon className="size-[18px]" strokeWidth={active ? 2 : 1.75} />
+              <Icon className={roomy ? "size-5" : "size-[18px]"} strokeWidth={active ? 2 : 1.75} />
               {label}
               {href === "/messages" && unread > 0 && (
                 <span
@@ -101,15 +105,15 @@ function NavList({
   );
 }
 
-function ActiveNavList({ onNavigate, items }: { onNavigate?: () => void; items?: NavItem[] }) {
-  return <NavList pathname={usePathname()} onNavigate={onNavigate} items={items} label={items === teamNavItems ? "Csapat" : undefined} />;
+function ActiveNavList({ onNavigate, items, roomy }: { onNavigate?: () => void; items?: NavItem[]; roomy?: boolean }) {
+  return <NavList pathname={usePathname()} onNavigate={onNavigate} items={items} roomy={roomy} label={items === teamNavItems ? "Csapat" : undefined} />;
 }
 
 /** The URL is request data, so the highlight streams in; the links render immediately. */
-function NavLinks({ onNavigate, items }: { onNavigate?: () => void; items?: NavItem[] }) {
+function NavLinks({ onNavigate, items, roomy }: { onNavigate?: () => void; items?: NavItem[]; roomy?: boolean }) {
   return (
-    <Suspense fallback={<NavList pathname={null} onNavigate={onNavigate} items={items} />}>
-      <ActiveNavList onNavigate={onNavigate} items={items} />
+    <Suspense fallback={<NavList pathname={null} onNavigate={onNavigate} items={items} roomy={roomy} />}>
+      <ActiveNavList onNavigate={onNavigate} items={items} roomy={roomy} />
     </Suspense>
   );
 }
@@ -245,8 +249,8 @@ function BottomBar({ onMenu }: { onMenu: () => void }) {
   const tab = (t: (typeof TABS)[number]) => {
     const on = pathname === t.href || pathname.startsWith(`${t.href}/`);
     return (
-      <Link key={t.href} href={t.href} aria-current={on ? "page" : undefined} className={cn("flex flex-1 flex-col items-center gap-0.5 pt-2 pb-1.5 text-[10px]", on ? "font-medium text-ink" : "text-muted")}>
-        <t.icon className="size-5" strokeWidth={on ? 2 : 1.75} />
+      <Link key={t.href} href={t.href} aria-current={on ? "page" : undefined} className={cn("flex flex-1 flex-col items-center gap-1 pt-2 pb-2 text-[11px]", on ? "font-medium text-ink" : "text-muted")}>
+        <TabIcon icon={t.icon} on={on} />
         {t.label}
       </Link>
     );
@@ -254,7 +258,7 @@ function BottomBar({ onMenu }: { onMenu: () => void }) {
   return (
     <nav
       aria-label="Gyors navigáció"
-      className="fixed inset-x-0 bottom-0 z-30 flex items-end border-t border-border bg-background/95 px-1 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
+      className="fixed inset-x-0 bottom-0 z-30 flex items-center border-t border-border/70 bg-background/90 px-2 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl lg:hidden"
     >
       {tab(TABS[0])}
       {tab(TABS[1])}
@@ -263,19 +267,26 @@ function BottomBar({ onMenu }: { onMenu: () => void }) {
           type="button"
           onClick={() => window.dispatchEvent(new Event(VOICE_EVENT))}
           aria-label="Mondd Flaviónak"
-          className="flavio-cta -mt-5 mb-1 grid size-14 place-items-center rounded-full text-white"
+          className="flavio-cta-mic relative grid size-12 place-items-center rounded-full bg-accent text-white shadow-[0_8px_18px_-8px_rgb(61_111_242/0.8)] transition-transform active:scale-95"
         >
-          <span className="flavio-cta-mic relative grid size-10 place-items-center rounded-full bg-accent">
-            <Mic className="size-5" />
-          </span>
+          <Mic className="size-[22px]" />
         </button>
       </div>
       {tab(TABS[2])}
-      <button type="button" onClick={onMenu} className="flex flex-1 flex-col items-center gap-0.5 pt-2 pb-1.5 text-[10px] text-muted">
-        <Menu className="size-5" strokeWidth={1.75} />
+      <button type="button" onClick={onMenu} className="flex flex-1 flex-col items-center gap-1 pt-2 pb-2 text-[11px] text-muted">
+        <TabIcon icon={Menu} on={false} />
         Menü
       </button>
     </nav>
+  );
+}
+
+/** A tab's icon; the open tab sits on a soft pill, as phones do it. */
+function TabIcon({ icon: Icon, on }: { icon: typeof Menu; on: boolean }) {
+  return (
+    <span className={cn("grid h-7 w-12 place-items-center rounded-full transition-colors", on && "bg-surface-strong")}>
+      <Icon className="size-5" strokeWidth={on ? 2 : 1.75} />
+    </span>
   );
 }
 
@@ -325,7 +336,7 @@ export function MobileNav({ account, team, plan }: { account: ReactNode; team?: 
         <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="Menü">
           <button type="button" className="drawer-backdrop absolute inset-0 bg-ink/20" aria-label="Menü bezárása" onClick={() => setOpen(false)} />
           {/* Scrolls on its own: an expanded section must not push the bottom out of reach. */}
-          <div className="drawer-panel absolute inset-y-0 right-0 flex w-72 max-w-[85vw] flex-col gap-8 overflow-y-auto overscroll-contain bg-background px-4 py-5 shadow-float">
+          <div className="drawer-panel absolute inset-y-0 right-0 flex w-80 max-w-[88vw] flex-col gap-6 overflow-y-auto overscroll-contain rounded-l-3xl bg-background px-4 pt-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-float">
             <div className="flex items-center justify-between px-2">
               <Logo />
               <button
@@ -338,8 +349,8 @@ export function MobileNav({ account, team, plan }: { account: ReactNode; team?: 
               </button>
             </div>
             <div className="flex flex-col gap-4">
-              <VoiceButton onNavigate={() => setOpen(false)} />
-              <NavLinks onNavigate={() => setOpen(false)} />
+              {/* No "Mondd Flaviónak" here: the bottom bar's microphone (or the header's, where the bar steps aside) is always in reach. */}
+              <NavLinks onNavigate={() => setOpen(false)} roomy />
               {/* Streamed from the server, so it closes the menu itself when a link is followed. */}
               <div onClick={(e) => (e.target as Element).closest("a") && setOpen(false)}>{team}</div>
             </div>
