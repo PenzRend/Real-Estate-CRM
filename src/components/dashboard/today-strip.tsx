@@ -18,11 +18,12 @@ export type TodayCounts = {
 
 type Tone = "danger" | "warning" | "accent" | "neutral";
 
-const toneClasses: Record<Tone, { tile: string; icon: string; note: string }> = {
-  danger: { tile: "border-danger/25 bg-danger-soft/60", icon: "bg-danger text-white", note: "text-danger" },
-  warning: { tile: "border-warning/25 bg-warning-soft/60", icon: "bg-warning text-white", note: "text-warning" },
-  accent: { tile: "border-accent/25 bg-accent-soft/60", icon: "bg-accent text-white", note: "text-accent" },
-  neutral: { tile: "border-border bg-background", icon: "bg-surface text-muted", note: "text-muted" },
+// Every tile is the same white card; what needs attention shows in the icon and the line under the number, not in tinted backgrounds.
+const toneClasses: Record<Tone, { icon: string; note: string }> = {
+  danger: { icon: "bg-danger-soft text-danger", note: "text-danger" },
+  warning: { icon: "bg-warning-soft text-warning", note: "text-warning" },
+  accent: { icon: "bg-accent-soft text-accent", note: "text-accent" },
+  neutral: { icon: "bg-surface text-muted", note: "text-muted" },
 };
 
 const nextAt = new Intl.DateTimeFormat("hu-HU", { weekday: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Budapest" });
@@ -30,15 +31,15 @@ const nextAt = new Intl.DateTimeFormat("hu-HU", { weekday: "short", hour: "2-dig
 function Tile({ href, icon: Icon, label, value, note, tone }: { href: string; icon: LucideIcon; label: string; value: string; note: string; tone: Tone }) {
   const t = toneClasses[tone];
   return (
-    <Link href={href} className={cn("group flex flex-col gap-1.5 rounded-2xl border p-3 transition-colors hover:border-border-strong sm:gap-3 sm:p-5", t.tile)}>
+    <Link href={href} className={cn("group flex flex-col gap-1 rounded-2xl border border-border bg-background p-3.5 transition-colors hover:border-border-strong active:bg-surface sm:gap-3 sm:p-5")}>
       <span className="flex items-center justify-between gap-2">
         <span className="text-sm text-muted">{label}</span>
         <span className={cn("grid size-6 place-items-center rounded-lg sm:size-8 sm:rounded-xl", t.icon)}>
           <Icon className="size-3.5 sm:size-4" />
         </span>
       </span>
-      <span className="text-2xl font-medium tracking-tight text-ink tabular-nums sm:text-3xl">{value}</span>
-      <span className={cn("truncate text-xs font-medium", t.note)}>{note}</span>
+      <span className="text-[28px] leading-none font-medium tracking-tight text-ink tabular-nums sm:text-3xl">{value}</span>
+      <span className={cn("mt-1 truncate text-xs font-medium sm:mt-0", t.note)}>{note}</span>
     </Link>
   );
 }

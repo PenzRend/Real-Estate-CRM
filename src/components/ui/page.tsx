@@ -1,5 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import { cn } from "@/lib/cn";
 
 export function PageHeader({
   eyebrow,
@@ -13,13 +14,25 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-      <div className="flex flex-col items-start gap-3">
+    <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
+      <div className="flex flex-col items-start gap-2 sm:gap-3">
         {eyebrow}
-        <h1 className="text-[28px] leading-tight sm:text-[34px]">{title}</h1>
-        {description && <p className="max-w-xl text-muted">{description}</p>}
+        <h1 className="text-[26px] leading-tight tracking-[-0.02em] sm:text-[34px]">{title}</h1>
+        {/* On a phone the title says enough; the line under it only pushes the list down. */}
+        {description && <p className="hidden max-w-xl text-muted sm:block">{description}</p>}
       </div>
-      {actions && <div className="flex shrink-0 flex-wrap gap-2">{actions}</div>}
+      {actions && (
+        <div
+          className={cn(
+            "flex shrink-0 flex-wrap items-center gap-2",
+            // Phone: the everyday action keeps its words, the rest become round icon buttons (their text stays for screen readers).
+            "max-sm:[&>[data-variant=secondary]]:size-10 max-sm:[&>[data-variant=secondary]]:gap-0 max-sm:[&>[data-variant=secondary]]:px-0 max-sm:[&>[data-variant=secondary]]:text-[0px]",
+            "max-sm:[&>[data-variant=primary]]:ml-auto",
+          )}
+        >
+          {actions}
+        </div>
+      )}
     </header>
   );
 }

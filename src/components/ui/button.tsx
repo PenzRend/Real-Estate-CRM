@@ -33,13 +33,13 @@ export function buttonClasses(variant: Variant = "primary", size: Size = "md", c
 type ButtonProps = ComponentProps<"button"> & { variant?: Variant; size?: Size };
 
 export function Button({ variant = "primary", size = "md", className, type = "button", ...props }: ButtonProps) {
-  return <button type={type} className={buttonClasses(variant, size, className)} {...props} />;
+  return <button type={type} data-variant={variant} className={buttonClasses(variant, size, className)} {...props} />;
 }
 
 type ButtonLinkProps = ComponentProps<typeof Link> & { variant?: Variant; size?: Size };
 
 export function ButtonLink({ variant = "primary", size = "md", className, ...props }: ButtonLinkProps) {
-  return <Link className={buttonClasses(variant, size, className)} {...props} />;
+  return <Link data-variant={variant} className={buttonClasses(variant, size, className)} {...props} />;
 }
 
 /** Inline text link with a trailing arrow, e.g. "Összes megtekintése →". */

@@ -53,13 +53,19 @@ export function PropertyFilterBar({ filters }: { filters: PropertyFilters }) {
   return (
     <Form action="/properties" scroll={false} className="flex flex-col gap-2" role="search">
       <div className="flex flex-col gap-2 lg:flex-row">
-        <div className="relative flex-1">
-          <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-subtle" />
-          <Input name="q" defaultValue={filters.q} placeholder="Megnevezés, cím, kerület vagy azonosító" aria-label="Keresés" className="pl-10" />
+        {/* On a phone: search with its own button, then the three filters in one row, so the list starts high. */}
+        <div className="flex gap-2 lg:flex-1">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-subtle" />
+            <Input name="q" defaultValue={filters.q} placeholder="Név, cím, kerület, azonosító" aria-label="Keresés" className="pl-10" />
+          </div>
+          <Button type="submit" className="h-11 w-11 max-sm:px-0 sm:hidden" aria-label="Szűrés">
+            <Search />
+          </Button>
         </div>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:flex">
+        <div className="grid grid-cols-3 gap-2 max-sm:[&_select]:h-10 max-sm:[&_select]:pr-6 max-sm:[&_select]:pl-2.5 max-sm:[&_select]:text-[13px] max-sm:[&_select]:bg-[right_6px_center] max-sm:[&_select]:bg-[length:14px] sm:grid-cols-4 lg:flex">
           <Select name="type" defaultValue={filters.type ?? ""} aria-label="Típus" className="lg:w-36">
-            <option value="">Minden típus</option>
+            <option value="">Típus</option>
             {Object.entries(propertyTypeLabels).map(([v, l]) => (
               <option key={v} value={v}>
                 {l}
@@ -67,7 +73,7 @@ export function PropertyFilterBar({ filters }: { filters: PropertyFilters }) {
             ))}
           </Select>
           <Select name="listing" defaultValue={filters.listing ?? ""} aria-label="Eladó vagy kiadó" className="lg:w-44">
-            <option value="">Eladó és kiadó</option>
+            <option value="">Eladó/kiadó</option>
             {Object.entries(listingTypeLabels).map(([v, l]) => (
               <option key={v} value={v}>
                 {l}
@@ -75,14 +81,14 @@ export function PropertyFilterBar({ filters }: { filters: PropertyFilters }) {
             ))}
           </Select>
           <Select name="status" defaultValue={filters.status ?? ""} aria-label="Státusz" className="lg:w-40">
-            <option value="">Minden státusz</option>
+            <option value="">Státusz</option>
             {Object.entries(propertyStatusLabels).map(([v, l]) => (
               <option key={v} value={v}>
                 {l}
               </option>
             ))}
           </Select>
-          <Button type="submit" className="h-11">
+          <Button type="submit" className="h-11 max-sm:hidden">
             Szűrés
           </Button>
         </div>
@@ -179,10 +185,11 @@ export function PropertiesTable({
         </thead>
         <tbody className="divide-y divide-border">
           {properties.map((p) => (
-            <tr key={p.id} className="relative flex flex-col gap-1 px-5 py-4 hover:bg-surface md:table-row md:p-0">
-              <td className="md:px-5 md:py-3.5">
-                <div className="flex items-center gap-3">
-                  <span className="grid h-11 w-14 shrink-0 place-items-center overflow-hidden rounded-lg bg-surface-strong">
+            // Phone: a card, the photo on the left and everything else beside it; the price and status share the last line.
+            <tr key={p.id} className="relative grid grid-cols-[4.5rem_1fr_auto] items-center gap-x-3 gap-y-0.5 px-4 py-3.5 hover:bg-surface md:table-row md:p-0">
+              <td className="contents md:table-cell md:px-5 md:py-3.5">
+                <div className="contents md:flex md:items-center md:gap-3">
+                  <span className="row-span-4 grid h-16 w-[4.5rem] shrink-0 place-items-center self-start overflow-hidden rounded-xl bg-surface-strong md:h-11 md:w-14 md:rounded-lg">
                     {covers[p.id] ? (
                       // Signed link to a small, already resized preview.
                       // eslint-disable-next-line @next/next/no-img-element
@@ -191,7 +198,7 @@ export function PropertiesTable({
                       <Building2 className="size-4 text-subtle" />
                     )}
                   </span>
-                  <div className="min-w-0">
+                  <div className="col-span-2 min-w-0">
                     <Link href={`/properties/${p.id}`} className="font-medium text-ink after:absolute after:inset-0">
                       {p.title}
                     </Link>
@@ -199,19 +206,19 @@ export function PropertiesTable({
                   </div>
                 </div>
               </td>
-              <td className="text-muted md:px-3 md:py-3.5">
+              <td className="col-span-2 text-xs text-muted md:px-3 md:py-3.5 md:text-sm">
                 {propertyTypeLabels[p.propertyType]} · {listingTypeLabels[p.listingType].toLowerCase()}
               </td>
-              <td className="text-muted tabular-nums md:px-3 md:py-3.5">
+              <td className="col-span-2 text-xs text-muted tabular-nums md:px-3 md:py-3.5 md:text-sm">
                 {[p.areaSqm != null ? formatArea(p.areaSqm) : null, p.roomCount != null ? `${formatNumber(p.roomCount)} szoba` : null]
                   .filter(Boolean)
                   .join(" · ") || "—"}
               </td>
-              <td className="font-medium text-ink tabular-nums md:px-3 md:py-3.5 md:text-right">
+              <td className="pt-1 font-medium text-ink tabular-nums md:px-3 md:py-3.5 md:text-right">
                 {formatPrice(p.price, p.currency)}
                 {p.listingType === "rent" && p.price != null && <span className="font-normal text-muted"> / hó</span>}
               </td>
-              <td className="md:px-5 md:py-3.5 md:text-right">
+              <td className="relative z-10 pt-1 md:static md:px-5 md:py-3.5 md:text-right">
                 <PropertyStatusPicker id={p.id} status={p.status} align="right" />
               </td>
             </tr>

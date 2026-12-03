@@ -61,8 +61,8 @@ export function TaskRow({ task, overdue = false, done = false }: { task: TaskIte
         </p>
         {task.client && !done && (
           // On a phone: under the task, so the title keeps its width.
-          <span className="mt-2 flex items-center gap-1 sm:hidden">
-            <TaskQuickActions client={task.client} labelled />
+          <span className="mt-2 flex items-center gap-1.5 sm:hidden">
+            <TaskQuickActions client={task.client} touch />
           </span>
         )}
       </div>
@@ -77,23 +77,24 @@ export function TaskRow({ task, overdue = false, done = false }: { task: TaskIte
   );
 }
 
-function TaskQuickActions({ client, labelled = false }: { client: NonNullable<TaskItem["client"]>; labelled?: boolean }) {
+/** `touch`: the phone version, round buttons big enough for a thumb, quiet enough not to turn each task into a toolbar. */
+function TaskQuickActions({ client, touch = false }: { client: NonNullable<TaskItem["client"]>; touch?: boolean }) {
   const tel = client.phone?.replace(/[^\d+]/g, "");
-  const cls = labelled ? "inline-flex h-8 items-center gap-1.5 rounded-full border border-border px-3 text-xs text-ink active:bg-surface" : quick;
+  const cls = touch ? "grid size-9 place-items-center rounded-full bg-surface text-text active:bg-surface-strong [&_svg]:size-4" : quick;
   return (
     <>
       {tel && (
         <>
           <a href={`tel:${tel}`} className={cls} title={`Hívás: ${client.phone}`} aria-label={`${client.name} hívása`}>
-            <Phone className="size-3.5" /> {labelled && "Hívás"}
+            <Phone className="size-3.5" /> 
           </a>
           <a href={`sms:${tel}`} className={cn(cls, "pointer-fine:hidden")} title="SMS" aria-label={`SMS ${client.name} részére`}>
-            <MessageSquare className="size-3.5" /> {labelled && "SMS"}
+            <MessageSquare className="size-3.5" /> 
           </a>
         </>
       )}
       <Link href={`/interactions/new?client=${client.id}`} className={cls} title="Mi történt? – rögzítés" aria-label={`${client.name} – rögzítés`}>
-        <Mic className="size-3.5" /> {labelled && "Rögzítés"}
+        <Mic className="size-3.5" /> 
       </Link>
     </>
   );
