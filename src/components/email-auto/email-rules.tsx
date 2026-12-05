@@ -49,7 +49,7 @@ const FIELDS = [
   ["iroda", "Iroda"],
 ] as const;
 
-type Draft = Omit<EmailTemplate, "id" | "canEdit">;
+type Draft = Omit<EmailTemplate, "id" | "canEdit" | "createdBy">;
 const blank: Draft = { name: "", subject: "", body: "Kedves {keresztnev}!\n\n\n\nÜdvözlettel,\n{ugynok_nev}", trigger: "client_created", delayMinutes: 0, noContactDays: null, mode: "approve", active: true };
 
 const input = "h-9 w-full rounded-xl border border-border bg-background px-3 text-sm text-ink focus:border-ink focus:outline-none";
