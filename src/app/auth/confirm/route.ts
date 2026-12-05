@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 
 /**
  * Landing point for links in Supabase auth emails (sign-up confirmation,
- * password recovery). Supports both the PKCE `code` link and the
+ * password recovery, email change). Supports both the PKCE `code` link and the
  * `token_hash` template, then redirects to `next`.
  */
 export async function GET(request: NextRequest) {
@@ -24,6 +24,10 @@ export async function GET(request: NextRequest) {
     ok = !(await supabase.auth.exchangeCodeForSession(code)).error;
   } else if (tokenHash && type) {
     ok = !(await supabase.auth.verifyOtp({ token_hash: tokenHash, type })).error;
+  } else if (searchParams.get("message") && !searchParams.get("error")) {
+    // Email change confirmed on one of the two addresses; the other link
+    // finishes it. Nothing to exchange here, so just go on.
+    ok = true;
   }
 
   return NextResponse.redirect(new URL(ok ? next : "/login?error=link", origin));

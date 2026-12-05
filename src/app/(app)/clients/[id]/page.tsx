@@ -2,8 +2,9 @@ import { HandOffClient } from "@/components/chat/hand-off-client";
 import { ContractsCard } from "@/components/contracts/contracts-card";
 import { LinkedFilesCard } from "@/components/office-docs/linked-files-card";
 import { ShareToChat } from "@/components/chat/share-to-chat";
-import { Archive, ArchiveRestore } from "lucide-react";
+import { Archive, ArchiveRestore, Merge } from "lucide-react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ClientDetailView } from "@/components/crm/client-detail-view";
 import { EraseClientButton } from "@/components/crm/erase-client";
@@ -75,6 +76,12 @@ async function ClientContent({ params, searchParams }: PageProps<"/clients/[id]"
       ) : (
         <MoreActions>
           <HandOffClient clientId={client.id} name={client.fullName} />
+          {/* A merge deletes the other record: managers only, like deleting. */}
+          {user.organization.role !== "member" && (
+            <Link href={`/clients/${client.id}/osszevonas`} className={buttonClasses("secondary", "md", "w-full justify-start border-transparent shadow-none")}>
+              <Merge /> Összevonás
+            </Link>
+          )}
           {archiveAction}
         </MoreActions>
       )}
@@ -86,7 +93,9 @@ async function ClientContent({ params, searchParams }: PageProps<"/clients/[id]"
       ? "Elmentve. Az ügyfél adatai, az előzmények és a feladatok frissültek."
       : query.identified === "1"
         ? "Az azonosítás elmentve (titkosítva). Az adatlapot az azonosítás oldalán nyomtathatod ki aláírásra."
-        : null;
+        : query.merged === "1"
+          ? "Összevonva. A másik ügyfél adatai és előzményei mostantól itt vannak."
+          : null;
   const hasRequirements = Boolean(
     client.budgetMin != null || client.budgetMax != null || client.preferredLocations.length || client.requirements.propertyTypes.length,
   );

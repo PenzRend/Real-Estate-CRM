@@ -8,6 +8,7 @@ import { createPortal } from "react-dom";
 import { askAssistantAction, confirmAssistantAction, finishDraftAction } from "@/app/(app)/assistant/actions";
 import { toast } from "@/components/ui/toaster";
 import type { Confirmation, EmailDraft } from "@/lib/assistant/actions";
+import type { SavedMessage } from "@/lib/assistant/conversation";
 import { permissionHref } from "@/lib/mail/provider";
 import { Eyebrow } from "@/components/ui/badge";
 import { parseAnswer, type Inline } from "@/lib/assistant/format";
@@ -18,6 +19,9 @@ import { useVoiceCommand } from "./use-voice-command";
 import { ASSISTANT_TASK_EVENT, OPEN_ASSISTANT_EVENT, VOICE_ANSWER_EVENT, VOICE_ASK_EVENT, VOICE_EVENT, type AssistantTask, type VoiceAnswer, type VoiceAsk } from "./voice-event";
 
 type Message = { role: "user"; content: string; spoken?: boolean; label?: string } | { role: "assistant"; content: string; sources: Source[]; confirmations: Confirmation[]; drafts: EmailDraft[] };
+
+/** A saved conversation reopened: its steps to approve and email drafts were never saved. */
+const fromSaved = (messages: SavedMessage[]): Message[] => messages.map((m) => (m.role === "assistant" ? { ...m, confirmations: [], drafts: [] } : m));
 
 const EXAMPLES = [
   "Kiket kell ma utánkövetnem?",
@@ -294,14 +298,51 @@ function Answer({ content, sources, confirmations, drafts }: { content: string; 
   );
 }
 
-/** The chat. `compact` fits it into the corner panel: own scroll area, smaller welcome. */
-export function AssistantChat({ aiEnabled, compact = false, listenForVoice = false }: { aiEnabled: boolean; compact?: boolean; listenForVoice?: boolean }) {
-  const [messages, setMessages] = useState<Message[]>([]);
+/**
+ * The chat. `compact` fits it into the corner panel: own scroll area, smaller welcome.
+ * `persist` (the assistant page) saves the conversation on the server and keeps its id in
+ * the address (?c=…), so a reload reopens it; `conversation` is the one the address names.
+ */
+export function AssistantChat({
+  aiEnabled,
+  compact = false,
+  listenForVoice = false,
+  persist = false,
+  conversation = null,
+}: {
+  aiEnabled: boolean;
+  compact?: boolean;
+  listenForVoice?: boolean;
+  persist?: boolean;
+  conversation?: { id: string; messages: SavedMessage[] } | null;
+}) {
+  const [messages, setMessages] = useState<Message[]>(() => fromSaved(conversation?.messages ?? []));
+  const [conversationId, setConversationId] = useState<string | null>(conversation?.id ?? null);
   const [input, setInput] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const bottom = useRef<HTMLDivElement>(null);
   const router = useRouter();
+  // Bumped whenever the chat switches to another conversation, so a late answer never lands in it.
+  const [view, setView] = useState(0);
+  const epoch = useRef(0);
+  useEffect(() => {
+    epoch.current = view;
+  }, [view]);
+
+  // Another conversation opened from the list (or "Új beszélgetés"): show it. Our own new
+  // conversation getting its id into the address is not a change.
+  const shownId = conversation?.id ?? null;
+  const [syncedId, setSyncedId] = useState(shownId);
+  if (shownId !== syncedId) {
+    setSyncedId(shownId);
+    if (shownId !== conversationId) {
+      setConversationId(shownId);
+      setMessages(fromSaved(conversation?.messages ?? []));
+      setError(null);
+      setView((v) => v + 1);
+    }
+  }
   const voice = useVoiceCommand((text) => ask(text, false, true));
   const startVoice = voice.start;
 
@@ -361,13 +402,25 @@ export function AssistantChat({ aiEnabled, compact = false, listenForVoice = fal
     setMessages(next);
     setInput("");
     setError(null);
+    const startedIn = view;
     start(async () => {
       const r = await askAssistantAction(
-        next.map((m) => ({ role: m.role, content: m.content })),
-        { fromMenu },
+        // A saved conversation's context comes from the server: only the question travels.
+        persist ? [{ role: "user", content: q }] : next.map((m) => ({ role: m.role, content: m.content })),
+        { fromMenu, ...(persist ? { save: { conversationId, ...(spoken ? { spoken: true } : {}), ...(label ? { label } : {}) } } : {}) },
       ).catch(actionFailed);
+      // The agent opened another conversation meanwhile: what was done is done, but this answer belongs elsewhere.
+      if (epoch.current !== startedIn) {
+        if (fromMenu) reply(r.ok ? { ok: true, answer: r.answer, href: null } : { ok: false, error: r.error });
+        return;
+      }
       if (r.ok) {
         setMessages([...next, { role: "assistant", content: r.answer, sources: r.sources, confirmations: r.confirmations, drafts: r.drafts }]);
+        if (persist && r.conversationId && r.conversationId !== conversationId) {
+          setConversationId(r.conversationId);
+          // A reload reopens it; the list beside the chat picks it up.
+          router.replace(`/assistant?c=${r.conversationId}`, { scroll: false });
+        }
         if (!fromMenu) {
           if (r.navigate) router.push(r.navigate);
           return;
@@ -429,8 +482,11 @@ export function AssistantChat({ aiEnabled, compact = false, listenForVoice = fal
             <button
               type="button"
               onClick={() => {
+                setView((v) => v + 1);
                 setMessages([]);
+                setConversationId(null);
                 setError(null);
+                if (persist && conversationId) router.push("/assistant", { scroll: false });
               }}
               className="inline-flex items-center gap-1.5 text-xs text-muted hover:text-ink"
             >
@@ -550,7 +606,8 @@ export function AssistantChat({ aiEnabled, compact = false, listenForVoice = fal
         </div>
         {!compact && (
           <p className="mt-2 text-center text-xs text-muted">
-            Feladatot, jegyzetet, ügyfelet és szerződéstervezetet magától létrehoz; a megtekintést és az ügylet léptetését előbb jóváhagyod, levelet pedig sosem küld el magától. A beszélgetést nem mentjük.
+            Feladatot, jegyzetet, ügyfelet és szerződéstervezetet magától létrehoz; a megtekintést és az ügylet léptetését előbb jóváhagyod, levelet pedig sosem küld el magától.{" "}
+            {persist ? "A beszélgetést 90 napig megőrizzük az előzményeid között (csak te látod); a jóváhagyásra váró lépések és a levélvázlatok nem kerülnek bele." : "A beszélgetést nem mentjük."}
           </p>
         )}
       </form>

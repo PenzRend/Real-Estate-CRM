@@ -14,6 +14,7 @@ const supabaseErrors: Record<string, string> = {
   reauthentication_needed: "Biztonsági okból jelentkezz ki és be újra, majd próbáld újra.",
   over_email_send_rate_limit: "Túl sok e-mail ment ki rövid idő alatt. Próbáld újra néhány perc múlva.",
   over_request_rate_limit: "Túl sok próbálkozás. Próbáld újra néhány perc múlva.",
+  captcha_failed: "A robotellenőrzés nem sikerült. Várd meg, amíg az ellenőrzés lefut, és próbáld újra.",
 };
 
 /** Supabase Auth error → Hungarian message; unknown codes get a generic one. */

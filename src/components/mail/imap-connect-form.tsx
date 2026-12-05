@@ -8,6 +8,7 @@ import { AppPasswordSteps } from "@/components/mail/app-password-steps";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field, Input, Select } from "@/components/ui/form";
+import { PasswordInput } from "@/components/ui/password-input";
 import { isICloudEmail } from "@/lib/mail/app-password";
 import type { ImapConnectState } from "@/lib/mail/connect-imap";
 import { connectPaths } from "@/lib/mail/provider";
@@ -61,7 +62,7 @@ export function ImapConnectForm({ email, cancelHref }: { email?: string; cancelH
             hint="A postafiókod jelszava. Ha kétlépcsős azonosítást használsz, a szolgáltatónál létrehozott alkalmazásjelszó kell."
             error={state.field === "password" ? state.error : undefined}
           >
-            <Input id="imap-password" name="password" type="password" autoComplete="off" required aria-invalid={state.field === "password"} />
+            <PasswordInput id="imap-password" name="password" autoComplete="off" required aria-invalid={state.field === "password"} />
           </Field>
         )}
 

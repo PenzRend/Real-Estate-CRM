@@ -7,6 +7,8 @@ export const metadata: Metadata = { title: "Bejelentkezés" };
 
 const notices: Record<string, string> = {
   link: "A link lejárt vagy már felhasználták. Jelentkezz be, vagy kérj új linket.",
+  google: "A Google-bejelentkezés nem sikerült. Próbáld újra, vagy lépj be e-mail-címmel és jelszóval.",
+  deleted: "A fiókodat és az adataidat töröltük. Köszönjük, hogy a Flaviót használtad.",
   profile: "A fiókodhoz nem található munkaterület. Jelentkezz be újra; ha a hiba megmarad, szólj nekünk.",
 };
 

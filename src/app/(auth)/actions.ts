@@ -23,6 +23,12 @@ const email = z.string().trim().toLowerCase().email("Adj meg egy érvényes e-ma
 // Emailed links point at the CRM's own address (APP_URL in production).
 const siteOrigin = appOrigin;
 
+/** The Turnstile token from the form (src/components/auth/turnstile.tsx); absent when CAPTCHA is off. */
+const captcha = (formData: FormData) => {
+  const token = formData.get("captcha_token");
+  return typeof token === "string" && token ? token.slice(0, 4096) : undefined;
+};
+
 const codeErrors: Record<string, string> = {
   unknown: "Ez a meghívókód nem érvényes. Ellenőrizd, vagy kérj újat tőlünk.",
   used: "Ezt a meghívókódot már felhasználták. Kérj újat tőlünk.",
@@ -38,10 +44,31 @@ export async function signIn(_: AuthFormState, formData: FormData): Promise<Auth
   if (!parsed.success) return { error: parsed.error.issues[0].message, values };
 
   const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithPassword(parsed.data);
+  const { error } = await supabase.auth.signInWithPassword({ ...parsed.data, options: { captchaToken: captcha(formData) } });
   if (error) return { error: translate(error), values };
 
   redirect(safePath(formData.get("next"), "/dashboard"));
+}
+
+/**
+ * "Folytatás Google-fiókkal": off to Google through Supabase, back at
+ * /auth/callback, then on to `next` (e.g. a team invite).
+ */
+export async function signInWithGoogle(formData: FormData): Promise<void> {
+  const next = safePath(formData.get("next"), "/dashboard");
+  const supabase = await createClient();
+  const { data, error } = await supabase.auth.signInWithOAuth({
+    provider: "google",
+    options: {
+      redirectTo: `${await siteOrigin()}/auth/callback?next=${encodeURIComponent(next)}`,
+      queryParams: { prompt: "select_account" },
+    },
+  });
+  if (error || !data.url) {
+    if (error) console.error("google sign-in", error.code ?? error.message);
+    redirect(`/login?${new URLSearchParams({ error: "google", next })}`);
+  }
+  redirect(data.url);
 }
 
 export async function signUp(_: AuthFormState, formData: FormData): Promise<AuthFormState> {
@@ -66,6 +93,7 @@ export async function signUp(_: AuthFormState, formData: FormData): Promise<Auth
     signup_code: String(formData.get("signup_code") ?? ""),
   };
   if (!parsed.success) return { error: parsed.error.issues[0].message, values };
+  if (formData.get("confirm") !== parsed.data.password) return { error: "A két jelszó nem egyezik.", values };
 
   const next = safePath(formData.get("next"), "/dashboard");
   const supabase = await createClient();
@@ -85,6 +113,7 @@ export async function signUp(_: AuthFormState, formData: FormData): Promise<Auth
       // Which ÁSZF and DPA version the account accepted, and when.
       data: { full_name: parsed.data.full_name, ...(code && { signup_code: code }), terms_version: TERMS_VERSION, terms_accepted_at: new Date().toISOString() },
       emailRedirectTo: `${await siteOrigin()}/auth/confirm?next=${encodeURIComponent(next)}`,
+      captchaToken: captcha(formData),
     },
   });
   // The trigger refused the account: a 500 "Database error saving new user", with no error code, is the only sign of it.
@@ -159,7 +188,10 @@ export async function changeSignupEmail(_: AuthFormState, formData: FormData): P
   const { error: resendError } = await supabase.auth.resend({
     type: "signup",
     email: fresh.data,
-    options: { emailRedirectTo: `${await siteOrigin()}/auth/confirm?next=${encodeURIComponent(safePath(formData.get("next"), "/dashboard"))}` },
+    options: {
+      emailRedirectTo: `${await siteOrigin()}/auth/confirm?next=${encodeURIComponent(safePath(formData.get("next"), "/dashboard"))}`,
+      captchaToken: captcha(formData),
+    },
   });
   if (resendError) return { error: translate(resendError), values };
   return { message: sentTo(fresh.data), values };
@@ -172,10 +204,11 @@ export async function requestPasswordReset(_: AuthFormState, formData: FormData)
   const supabase = await createClient();
   const { error } = await supabase.auth.resetPasswordForEmail(parsed.data, {
     redirectTo: `${await siteOrigin()}/auth/confirm?next=/reset-password`,
+    captchaToken: captcha(formData),
   });
-  // Rate limits are worth reporting; anything else gets the same neutral
-  // answer so the form cannot be used to probe which addresses have accounts.
-  if (error?.code?.startsWith("over_")) return { error: translate(error) };
+  // Rate limits and a failed bot check are worth reporting; anything else gets the same
+  // neutral answer so the form cannot be used to probe which addresses have accounts.
+  if (error?.code?.startsWith("over_") || error?.code === "captcha_failed") return { error: translate(error), values: { email: parsed.data } };
 
   return { message: "Ha ehhez a címhez tartozik fiók, néhány percen belül megérkezik a levél az új jelszó beállításához." };
 }

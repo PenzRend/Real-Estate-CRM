@@ -276,6 +276,20 @@ async function renewalsJob(admin: SupabaseClient, now: Date): Promise<JobResult>
   });
 }
 
+/** Saved assistant conversations are kept this long after their last message. */
+const ASSISTANT_HISTORY_DAYS = 90;
+
+/** Removes assistant conversations idle for 90 days; their messages go with them. */
+async function assistantRetentionJob(admin: SupabaseClient, now: Date): Promise<JobResult> {
+  const before = new Date(now.getTime() - ASSISTANT_HISTORY_DAYS * 86_400_000).toISOString();
+  const { count, error } = await admin.from("assistant_conversations").delete({ count: "exact" }).lt("updated_at", before);
+  if (error) {
+    console.error("cron assistant retention failed", error.code);
+    return { assistantConversationsRemoved: "failed" };
+  }
+  return { assistantConversationsRemoved: count ?? 0 };
+}
+
 async function dailyJob(admin: SupabaseClient, now: Date): Promise<JobResult> {
   return {
     ...(await renewalsJob(admin, now)),
@@ -286,6 +300,7 @@ async function dailyJob(admin: SupabaseClient, now: Date): Promise<JobResult> {
     ...(await morningBriefJob(admin, now)),
     ...(await summariesJob(admin, now, "week")),
     ...(await summariesJob(admin, now, "month")),
+    ...(await assistantRetentionJob(admin, now)),
   };
 }
 

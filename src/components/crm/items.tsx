@@ -5,6 +5,7 @@ import { cn } from "@/lib/cn";
 import { formatArea, formatDateTime, formatPriceShort } from "@/lib/i18n/format";
 import { interactionTypeLabels, propertyTypeLabels, type InteractionType } from "@/lib/i18n/labels";
 import type { ActivityItem, PropertyListItem, TaskItem } from "@/lib/types/view-models";
+import { TaskMenu } from "./task-menu";
 import { TaskToggle } from "./task-toggle";
 
 export const interactionIcons: Record<InteractionType, typeof Phone> = {
@@ -73,6 +74,8 @@ export function TaskRow({ task, overdue = false, done = false }: { task: TaskIte
           <TaskQuickActions client={task.client} />
         </span>
       )}
+      {/* Edit, snooze, delete: real tasks only, not client follow-up dates. */}
+      {UUID.test(task.id) && <TaskMenu id={task.id} title={task.title} dueAt={task.dueAt} done={done} />}
     </li>
   );
 }

@@ -2,9 +2,14 @@
 
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { refresh } from "next/cache";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import { z } from "zod";
-import { getCurrentUser } from "@/lib/auth";
+import { deleteOwnAccount } from "@/lib/account/delete";
+import { hasPasswordLogin, NO_PASSWORD_HINT } from "@/lib/account/password";
+import { getCurrentUser, WORKSPACE_COOKIE } from "@/lib/auth";
 import { AVATARS_BUCKET } from "@/lib/avatar";
+import { appOrigin } from "@/lib/origin";
 import { authErrorMessage, newPassword } from "@/lib/password";
 import { supabasePublishableKey, supabaseUrl } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
@@ -73,17 +78,102 @@ export async function changePasswordAction(_: SettingsState, formData: FormData)
   if (!parsed.success) return { error: parsed.error.issues[0].message };
 
   const supabase = await createClient();
-  // An open session on someone else's device must not be enough to take over
-  // the account: check the current password on a throwaway client, so the
-  // user's own session cookies stay as they are.
-  const { data: auth } = await supabase.auth.getUser();
-  if (!auth.user?.email) return { error: "A jelszót most nem lehet módosítani. Jelentkezz be újra." };
-  const check = createSupabaseClient(supabaseUrl, supabasePublishableKey, { auth: { persistSession: false, autoRefreshToken: false } });
-  const { error: wrong } = await check.auth.signInWithPassword({ email: auth.user.email, password: parsed.data.current });
-  if (wrong) return { error: "A jelenlegi jelszó nem helyes." };
-  await check.auth.signOut({ scope: "local" });
+  const check = await checkCurrentPassword(supabase, parsed.data.current, formData, "A jelszót most nem lehet módosítani. Jelentkezz be újra.");
+  if (check) return check;
 
   const { error } = await supabase.auth.updateUser({ password: parsed.data.password });
   if (error) return { error: authErrorMessage(error) };
   return { ok: true, message: "A jelszavad megváltozott." };
+}
+
+/**
+ * An open session on someone else's device must not be enough to take over
+ * the account: check the current password on a throwaway client, so the
+ * user's own session cookies stay as they are. Null when it is right.
+ */
+async function checkCurrentPassword(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  password: string,
+  formData: FormData,
+  noEmail: string,
+): Promise<SettingsState | null> {
+  const { data: auth } = await supabase.auth.getUser();
+  if (!auth.user?.email) return { error: noEmail };
+  // Turnstile token, required by Supabase once CAPTCHA protection is on.
+  const captcha = formData.get("captcha_token");
+  const captchaToken = typeof captcha === "string" && captcha ? captcha : undefined;
+  const check = createSupabaseClient(supabaseUrl, supabasePublishableKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  const { error: wrong } = await check.auth.signInWithPassword({ email: auth.user.email, password, options: captchaToken ? { captchaToken } : undefined });
+  if (wrong) {
+    if (wrong.code === "captcha_failed") return { error: "A biztonsági ellenőrzés nem sikerült. Próbáld újra." };
+    return { error: hasPasswordLogin(auth.user.app_metadata) ? "A jelenlegi jelszó nem helyes." : NO_PASSWORD_HINT };
+  }
+  await check.auth.signOut({ scope: "local" });
+  return null;
+}
+
+const emailChangeErrors: Record<string, string> = {
+  email_exists: "Ezzel az e-mail-címmel már van fiók.",
+  user_already_exists: "Ezzel az e-mail-címmel már van fiók.",
+  email_address_invalid: "Ezt az e-mail-címet nem lehet használni.",
+};
+
+/** Starts an email change; Supabase sends the confirmation link(s). */
+export async function changeEmailAction(_: SettingsState, formData: FormData): Promise<SettingsState> {
+  const user = await getCurrentUser();
+  const parsed = z
+    .object({
+      email: z.string().trim().toLowerCase().email("Adj meg egy érvényes e-mail-címet.").max(320, "Legfeljebb 320 karakter."),
+      current: z.string().min(1, "Add meg a jelenlegi jelszavad."),
+    })
+    .safeParse({ email: formData.get("email"), current: formData.get("current") });
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  if (parsed.data.email === user.email.toLowerCase()) return { error: "Ez már most is az e-mail-címed." };
+
+  const supabase = await createClient();
+  const check = await checkCurrentPassword(supabase, parsed.data.current, formData, "Az e-mail-címet most nem lehet módosítani. Jelentkezz be újra.");
+  if (check) return check;
+
+  const { error } = await supabase.auth.updateUser(
+    { email: parsed.data.email },
+    { emailRedirectTo: `${await appOrigin()}/auth/confirm?next=/settings` },
+  );
+  if (error) return { error: (error.code && emailChangeErrors[error.code]) || authErrorMessage(error) };
+  return {
+    ok: true,
+    message: "Elküldtük a megerősítő levelet. A cím a levélben lévő linkkel változik meg; lehet, hogy a régi címedre is kapsz egyet.",
+  };
+}
+
+/** Ends every other session of the user (other browsers, phones); this one stays. */
+export async function signOutOthersAction(_: SettingsState, _formData: FormData): Promise<SettingsState> {
+  await getCurrentUser();
+  const supabase = await createClient();
+  const { error } = await supabase.auth.signOut({ scope: "others" });
+  if (error) return { error: "Nem sikerült. Próbáld újra." };
+  return { ok: true, message: "A többi eszközön kijelentkeztettünk." };
+}
+
+/** Deletes the account for good after checking the password; see lib/account/delete.ts. */
+export async function deleteAccountAction(_: SettingsState, formData: FormData): Promise<SettingsState> {
+  const user = await getCurrentUser();
+  const parsed = z
+    .object({
+      current: z.string().min(1, "Add meg a jelszavad."),
+      understood: z.literal("on", { error: "Jelöld be, hogy érted: a törlés végleges." }),
+    })
+    .safeParse({ current: formData.get("current"), understood: formData.get("understood") });
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+
+  const supabase = await createClient();
+  const check = await checkCurrentPassword(supabase, parsed.data.current, formData, "A fiókot most nem lehet törölni. Jelentkezz be újra.");
+  if (check) return check;
+
+  const result = await deleteOwnAccount(user);
+  if (!result.ok) return { error: result.error };
+
+  // The user is gone: the sign-out only clears this browser's cookies.
+  await supabase.auth.signOut({ scope: "local" });
+  (await cookies()).delete(WORKSPACE_COOKIE);
+  redirect("/login?error=deleted");
 }

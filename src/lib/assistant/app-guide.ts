@@ -84,7 +84,7 @@ export const appGuide: GuideEntry[] = [
     id: "tasks",
     screen: "Feladatok",
     href: "/tasks",
-    how: "Tabs 'Mai', 'Lejárt', 'Közelgő', 'Kész'. Create one with the form at the top of Feladatok (Teendők in the menu), or ask the assistant ('írj fel egy feladatot holnapra…'); tick the circle to complete. Tasks also come from 'Rögzítés' automatically.",
+    how: "Tabs 'Mai', 'Lejárt', 'Közelgő', 'Kész'. Create one with the form at the top of Feladatok (Teendők in the menu), or ask the assistant ('írj fel egy feladatot holnapra…'); tick the circle to complete. The '…' menu on a task edits it (title, note, due date, priority, client, listing), postpones it ('Halasztás': holnap, 3 nap, jövő hét or a chosen time) or deletes it; quick add can link a listing too. Tasks also come from 'Rögzítés' automatically.",
   },
   {
     id: "inbox",
@@ -110,6 +110,8 @@ export const appGuide: GuideEntry[] = [
     href: "/assistant",
     how: "The round button in the bottom-right corner on every screen opens it (full page: the arrows in its corner). Answers questions about the agent's own clients, listings, deals, tasks and emails, and where things are in Flavio, and does things when asked: records a call or meeting (client, needs, tasks, follow-up – and asks what is missing), creates a task, sets a follow-up date, adds or updates a client, drafts a contract for review, writes an email into 'Kimenő levelek' for approval, opens a page; a viewing booking or moving a deal to another stage waits for 'Jóváhagyás' in the chat. It never sends anything itself and cannot delete. 'Mondd Flaviónak' (the black button at the top of the menu; on a phone the black 'Flavio' button at the top) or the microphone in the chat: say what to do, it listens until you stop talking.",
   },
+  { id: "assistant_history", screen: "Korábbi beszélgetések", href: "/assistant", how: "On the assistant's full page, conversations are saved for the agent only (kept 90 days after the last message; the corner panel's chat is not saved): 'Korábbi beszélgetések' above the chat lists the last 20, a tap reopens one and the assistant remembers what was said, the bin icon deletes one, 'Új beszélgetés' starts afresh. Steps waiting for 'Jóváhagyás' and email drafts are not saved: ask again for them." },
+  { id: "client_merge", screen: "Ügyfelek összevonása", href: "/clients", how: "A client added twice: on the client's page '…' → 'Összevonás' (owners and admins only), or 'Összevonás' next to a match in the 'Lehet, hogy ez az ügyfél már megvan' warning while editing. Pick the other client (likely duplicates are listed, or search), check the preview (which record stays, which fields come from the other: empty fields are filled, notes added, areas combined; 'Csere' swaps which one stays), then 'Összevonás'. All history (conversations, tasks, viewings, deals, emails, files, contracts) moves to the kept client and the other record is deleted." },
   {
     id: "portals",
     screen: "Hirdetési portálok (export)",

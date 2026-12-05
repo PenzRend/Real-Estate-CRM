@@ -627,3 +627,112 @@ describe("review hardening", () => {
     expect(await holds(`has_function_privilege('anon', 'public.accept_invitation(text)', 'EXECUTE')`)).toBe(false);
   });
 });
+
+// Saved assistant conversations (private to their agent) and merging two clients.
+describe("assistant history and client merge", () => {
+  const OWNER = "00000000-0000-0000-0000-0000000a5a01";
+  const MEMBER = "00000000-0000-0000-0000-0000000a5a02";
+  const OUTSIDER = "00000000-0000-0000-0000-0000000a5a03";
+  let org: string;
+  const errorOf = (r: Result) => (r.ok ? "" : r.error);
+  const one = async (who: string, sql: string) => (await rowsAs(who, `${sql} returning id`))[0].id as string;
+
+  beforeAll(async () => {
+    await db.exec(`
+      insert into auth.users (id, email) values
+        ('${OWNER}', 'olga@example.test'), ('${MEMBER}', 'mate@example.test'), ('${OUTSIDER}', 'oszkar@example.test');
+    `);
+    org = (await rowsAs(OWNER, "select id from organizations"))[0].id as string;
+    await db.exec(`insert into organization_members (organization_id, user_id, role) values ('${org}', '${MEMBER}', 'member')`);
+  });
+
+  it("a conversation and its messages are seen only by the agent who had it", async () => {
+    const conv = await one(OWNER, `insert into assistant_conversations (organization_id, title) values ('${org}', 'Kiket hívjak ma?')`);
+    await db.exec(`update assistant_conversations set updated_at = now() - interval '1 day' where id = '${conv}'`);
+    expect(
+      (await asUser(OWNER, `insert into assistant_messages (conversation_id, organization_id, role, content) values ('${conv}', '${org}', 'user', 'Kiket hívjak ma?'), ('${conv}', '${org}', 'assistant', 'Kiss Annát.')`)).ok,
+    ).toBe(true);
+    expect(await rowsAs(OWNER, `select role from assistant_messages where conversation_id = '${conv}' order by seq`)).toEqual([{ role: "user" }, { role: "assistant" }]);
+    // A new message moves the conversation to the top.
+    expect(await rowsAs(OWNER, `select updated_at > now() - interval '1 minute' as fresh from assistant_conversations where id = '${conv}'`)).toEqual([{ fresh: true }]);
+
+    // A colleague in the same workspace, or anyone else, sees nothing and can't write into it.
+    for (const who of [MEMBER, OUTSIDER]) {
+      expect(await rowsAs(who, `select id from assistant_conversations where id = '${conv}'`)).toEqual([]);
+      expect(await rowsAs(who, `select id from assistant_messages where conversation_id = '${conv}'`)).toEqual([]);
+      expect(await rowsAs(who, `delete from assistant_conversations where id = '${conv}' returning id`)).toEqual([]);
+    }
+    expect((await asUser(MEMBER, `insert into assistant_messages (conversation_id, organization_id, role, content) values ('${conv}', '${org}', 'user', 'x')`)).ok).toBe(false);
+    // Nor start one in someone else's name, or in a workspace they aren't in.
+    expect((await asUser(MEMBER, `insert into assistant_conversations (organization_id, user_id, title) values ('${org}', '${OWNER}', 'x')`)).ok).toBe(false);
+    expect((await asUser(OUTSIDER, `insert into assistant_conversations (organization_id, title) values ('${org}', 'x')`)).ok).toBe(false);
+    // Messages are never edited; deleting the conversation removes them.
+    expect((await asUser(OWNER, `update assistant_messages set content = 'más' where conversation_id = '${conv}'`)).ok).toBe(false);
+    expect(await rowsAs(OWNER, `delete from assistant_conversations where id = '${conv}' returning id`)).toHaveLength(1);
+    expect((await db.query(`select id from assistant_messages where conversation_id = '${conv}'`)).rows).toEqual([]);
+  });
+
+  it("history tables can't be truncated or read anonymously", async () => {
+    const holds = async (check: string) => (await db.query<{ ok: boolean }>(`select ${check} as ok`)).rows[0].ok;
+    for (const table of ["assistant_conversations", "assistant_messages"]) {
+      expect(await holds(`has_table_privilege('anon', 'public.${table}', 'SELECT')`), table).toBe(false);
+      expect(await holds(`has_table_privilege('authenticated', 'public.${table}', 'TRUNCATE')`), table).toBe(false);
+    }
+  });
+
+  it("merging moves every reference to the kept client, then deletes the other", async () => {
+    const keep = await one(OWNER, `insert into clients (organization_id, full_name, notes, preferred_locations) values ('${org}', 'Kovács Kata', 'Gyorsan dönt.', '{XI.}')`);
+    const drop = await one(
+      OWNER,
+      `insert into clients (organization_id, full_name, email, notes, preferred_locations) values ('${org}', 'Kovács Katalin', 'kata@example.test', 'Kutyája van.', '{XI.,XII.}')`,
+    );
+    const prop = await one(OWNER, `insert into properties (organization_id, title, owner_client_id) values ('${org}', 'Összevonás lakás', '${drop}')`);
+    await one(OWNER, `insert into interactions (organization_id, client_id, interaction_type, summary) values ('${org}', '${drop}', 'call', 'Hívás')`);
+    await one(OWNER, `insert into tasks (organization_id, client_id, title) values ('${org}', '${drop}', 'Visszahívni')`);
+    // The same listing linked to both: one row stays.
+    await one(OWNER, `insert into property_clients (organization_id, property_id, client_id) values ('${org}', '${prop}', '${keep}')`);
+    await one(OWNER, `insert into property_clients (organization_id, property_id, client_id) values ('${org}', '${prop}', '${drop}')`);
+    const deal = await one(OWNER, `insert into deals (organization_id, property_id, buyer_client_id) values ('${org}', '${prop}', '${drop}')`);
+    const doc = await one(OWNER, `insert into office_documents (organization_id, title, storage_path, file_name) values ('${org}', 'Megbízás', '${org}/office/merge.pdf', 'merge.pdf')`);
+    for (const c of [keep, drop]) {
+      await one(OWNER, `insert into office_document_links (organization_id, document_id, record_kind, record_id) values ('${org}', '${doc}', 'client', '${c}')`);
+    }
+    await db.exec(`insert into activity_log (organization_id, user_id, actor, summary, href) values ('${org}', '${OWNER}', 'assistant', 'Jegyzet', '/clients/${drop}?tab=x')`);
+
+    const merge = (who: string, a = keep, b = drop) => asUser(who, `select public.merge_clients('${a}', '${b}') as kept`);
+    expect(errorOf(await merge(MEMBER))).toMatch(/merge_not_allowed/);
+    expect(errorOf(await merge(OUTSIDER))).toMatch(/client_not_found/);
+    expect(errorOf(await merge(OWNER, keep, keep))).toMatch(/merge_same_client/);
+
+    const done = await merge(OWNER);
+    expect(done.ok && done.rows).toEqual([{ kept: keep }]);
+    expect(await rowsAs(OWNER, `select id from clients where id = '${drop}'`)).toEqual([]);
+    expect(await rowsAs(OWNER, `select email, notes, preferred_locations from clients where id = '${keep}'`)).toEqual([
+      { email: "kata@example.test", notes: "Gyorsan dönt.\n\nKutyája van.", preferred_locations: ["XI.", "XII."] },
+    ]);
+    expect(await rowsAs(OWNER, `select owner_client_id from properties where id = '${prop}'`)).toEqual([{ owner_client_id: keep }]);
+    expect(await rowsAs(OWNER, `select buyer_client_id from deals where id = '${deal}'`)).toEqual([{ buyer_client_id: keep }]);
+    expect(await rowsAs(OWNER, `select title from tasks where client_id = '${keep}'`)).toEqual([{ title: "Visszahívni" }]);
+    expect(await rowsAs(OWNER, `select interaction_type from interactions where client_id = '${keep}' order by interaction_type`)).toEqual([
+      { interaction_type: "call" },
+      { interaction_type: "note" },
+    ]);
+    expect(await rowsAs(OWNER, `select id from property_clients where client_id = '${keep}'`)).toHaveLength(1);
+    expect(await rowsAs(OWNER, `select id from office_document_links where record_id = '${keep}'`)).toHaveLength(1);
+    expect(await rowsAs(OWNER, `select href from activity_log where summary = 'Jegyzet' and organization_id = '${org}'`)).toEqual([{ href: `/clients/${keep}?tab=x` }]);
+  });
+
+  it("refuses a merge that would make one client both buyer and seller", async () => {
+    const buyer = await one(OWNER, `insert into clients (organization_id, full_name) values ('${org}', 'Vevő Vilma')`);
+    const seller = await one(OWNER, `insert into clients (organization_id, full_name) values ('${org}', 'Eladó Elek')`);
+    const prop = await one(OWNER, `insert into properties (organization_id, title) values ('${org}', 'Ütköző lakás')`);
+    await one(OWNER, `insert into deals (organization_id, property_id, buyer_client_id, seller_client_id) values ('${org}', '${prop}', '${buyer}', '${seller}')`);
+    expect(errorOf(await asUser(OWNER, `select public.merge_clients('${buyer}', '${seller}')`))).toMatch(/merge_same_deal_party/);
+    expect(await rowsAs(OWNER, `select id from clients where id in ('${buyer}', '${seller}')`)).toHaveLength(2);
+  });
+
+  it("merge_clients is not callable anonymously", async () => {
+    const holds = (await db.query<{ ok: boolean }>(`select has_function_privilege('anon', 'public.merge_clients(uuid, uuid)', 'EXECUTE') as ok`)).rows[0].ok;
+    expect(holds).toBe(false);
+  });
+});

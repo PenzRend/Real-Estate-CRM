@@ -7,9 +7,10 @@ import { z } from "zod";
 import { getCurrentUser, WORKSPACE_COOKIE } from "@/lib/auth";
 import { syncSeats } from "@/lib/billing/data";
 import { createClient } from "@/lib/supabase/server";
+import { sendInviteEmail, type InviteMail } from "@/lib/invite-email";
 import { canManageTeam, hashInviteToken, INVITE_DAYS, inviteLink, listTeam, listWorkspaces, newInviteToken } from "@/lib/team";
 
-export type InviteResult = { ok: true; email: string; link: string } | { ok: false; error: string };
+export type InviteResult = { ok: true; email: string; link: string; mail: InviteMail } | { ok: false; error: string };
 
 const inviteSchema = z.object({
   email: z.string().trim().toLowerCase().email("Adj meg egy érvényes e-mail-címet.").max(320),
@@ -48,11 +49,14 @@ export async function inviteMemberAction(input: { email: string; role: string })
     console.error("invite", error.message);
     return { ok: false, error: "A meghívót nem sikerült létrehozni. Próbáld újra." };
   }
+  const link = await inviteLink(token);
+  // Only ever to the invited address, from the inviter's own mailbox when one can send.
+  const mail = await sendInviteEmail(user, email, link);
   refresh();
-  return { ok: true, email, link: await inviteLink(token) };
+  return { ok: true, email, link, mail };
 }
 
-/** A fresh link (and 14 more days) for an open invitation; the old link stops working. */
+/** A fresh link (and 14 more days) for an open invitation, emailed again when possible; the old link stops working. */
 export async function renewInviteAction(id: string): Promise<InviteResult> {
   const user = await getCurrentUser();
   if (!canManageTeam(user) || !z.uuid().safeParse(id).success) return { ok: false, error: "A meghívó nem található." };
@@ -68,8 +72,10 @@ export async function renewInviteAction(id: string): Promise<InviteResult> {
     .select("email")
     .maybeSingle();
   if (error || !data) return { ok: false, error: "A meghívó már nem nyitott. Hívd meg újra." };
+  const link = await inviteLink(token);
+  const mail = await sendInviteEmail(user, data.email, link);
   refresh();
-  return { ok: true, email: data.email, link: await inviteLink(token) };
+  return { ok: true, email: data.email, link, mail };
 }
 
 export async function revokeInviteAction(id: string): Promise<{ ok: boolean; error?: string }> {

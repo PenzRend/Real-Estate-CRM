@@ -9,8 +9,18 @@ import { Input, Select } from "@/components/ui/form";
 import { taskPriorityLabels } from "@/lib/i18n/labels";
 import type { Option } from "@/lib/db/activity";
 
-/** One-line task entry: title, due time, priority, optional client. */
-export function NewTaskForm({ clients, defaultClientId, autoFocus }: { clients: Option[]; defaultClientId?: string; autoFocus?: boolean }) {
+/** One-line task entry: title, due time, priority, optional client and listing. */
+export function NewTaskForm({
+  clients,
+  properties = [],
+  defaultClientId,
+  autoFocus,
+}: {
+  clients: Option[];
+  properties?: Option[];
+  defaultClientId?: string;
+  autoFocus?: boolean;
+}) {
   const [state, action, pending] = useActionState<TaskFormState, FormData>(createTaskAction, {});
   const title = useRef<HTMLInputElement>(null);
   const v = state.values ?? {};
@@ -34,14 +44,18 @@ export function NewTaskForm({ clients, defaultClientId, autoFocus }: { clients: 
           aria-invalid={errors.title ? true : undefined}
           className="flex-1"
         />
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:flex">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:flex">
           <Input name="due_at" type="datetime-local" aria-label="Határidő" defaultValue={v.due_at} className="col-span-2 sm:col-span-1 lg:w-52" />
           <Select name="priority" aria-label="Prioritás" defaultValue={v.priority || "normal"} className="lg:w-32">
             {Object.entries(taskPriorityLabels).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </Select>
-          <Select name="client_id" aria-label="Ügyfél" defaultValue={v.client_id ?? defaultClientId ?? ""} className="lg:w-48">
+          <Select name="client_id" aria-label="Ügyfél" defaultValue={v.client_id ?? defaultClientId ?? ""} className="lg:w-44">
             <option value="">Ügyfél nélkül</option>
             {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </Select>
+          <Select name="property_id" aria-label="Ingatlan" defaultValue={v.property_id ?? ""} className="lg:w-44">
+            <option value="">Ingatlan nélkül</option>
+            {properties.map((p) => <option key={p.id} value={p.id}>{p.name}{p.detail ? ` – ${p.detail}` : ""}</option>)}
           </Select>
           <Button type="submit" disabled={pending} className="h-11">
             <Plus /> {pending ? "Mentés…" : "Hozzáadás"}
@@ -58,6 +72,6 @@ export function NewTaskForm({ clients, defaultClientId, autoFocus }: { clients: 
 }
 
 /** The form on the Feladatok page; the sidebar's "Új feladat" link (?new=1) puts the cursor in it. */
-export function TasksPageForm({ clients }: { clients: Option[] }) {
-  return <NewTaskForm clients={clients} autoFocus={useSearchParams().get("new") === "1"} />;
+export function TasksPageForm({ clients, properties }: { clients: Option[]; properties: Option[] }) {
+  return <NewTaskForm clients={clients} properties={properties} autoFocus={useSearchParams().get("new") === "1"} />;
 }

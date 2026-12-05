@@ -11,8 +11,11 @@ import {
   updatePassword,
   type AuthFormState,
 } from "@/app/(auth)/actions";
+import { GoogleSignIn, googleAuthEnabled } from "@/components/auth/google-button";
+import { Turnstile } from "@/components/auth/turnstile";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form";
+import { PasswordInput } from "@/components/ui/password-input";
 
 function FormError({ message }: { message?: string }) {
   if (!message) return null;
@@ -57,6 +60,7 @@ function SignupSent({ sent, next }: { sent: AuthFormState; next?: string }) {
           <Field label="A helyes e-mail-cím" htmlFor="fixed_email" hint="Ide küldjük újra a megerősítő levelet; a fiókod és a meghívókódod megmarad.">
             <Input id="fixed_email" name="email" type="email" autoComplete="email" required autoFocus defaultValue={state.values?.email} />
           </Field>
+          <Turnstile resetKey={state} />
           <div className="flex gap-2">
             <Button type="submit" disabled={pending}>
               {pending ? "Küldés…" : "Küldés erre a címre"}
@@ -81,24 +85,28 @@ function SignupSent({ sent, next }: { sent: AuthFormState; next?: string }) {
 export function LoginForm({ next, notice }: { next?: string; notice?: string }) {
   const [state, action, pending] = useActionState<AuthFormState, FormData>(signIn, {});
   return (
-    <form action={action} className="mt-8 flex flex-col gap-5">
+    <>
+    <GoogleSignIn next={next} />
+    <form action={action} className={`${googleAuthEnabled ? "mt-5" : "mt-8"} flex flex-col gap-5`}>
       <FormError message={state.error ?? notice} />
       {next && <input type="hidden" name="next" value={next} />}
       <Field label="E-mail-cím" htmlFor="email">
         <Input id="email" name="email" type="email" autoComplete="email" required placeholder="nev@iroda.hu" defaultValue={state.values?.email} />
       </Field>
       <Field label="Jelszó" htmlFor="password">
-        <Input id="password" name="password" type="password" autoComplete="current-password" required />
+        <PasswordInput id="password" name="password" autoComplete="current-password" required />
       </Field>
       <div className="-mt-2 text-right">
         <Link href="/forgot-password" className="text-sm text-muted hover:text-ink">
           Elfelejtetted a jelszavad?
         </Link>
       </div>
+      <Turnstile resetKey={state} />
       <Button type="submit" size="lg" className="w-full" disabled={pending}>
         {pending ? "Bejelentkezés…" : "Bejelentkezés"}
       </Button>
     </form>
+    </>
   );
 }
 
@@ -112,7 +120,9 @@ export function SignupForm({ next, email, code }: { next?: string; email?: strin
   const [state, action, pending] = useActionState<AuthFormState, FormData>(signUp, {});
   if (state.message) return <SignupSent sent={state} next={next} />;
   return (
-    <form action={action} className="mt-8 flex flex-col gap-5">
+    <>
+    <GoogleSignIn next={next} codeHint={!invited} />
+    <form action={action} className={`${googleAuthEnabled ? "mt-5" : "mt-8"} flex flex-col gap-5`}>
       <FormError message={state.error} />
       {next && <input type="hidden" name="next" value={next} />}
       <Field label="Teljes név" htmlFor="full_name">
@@ -122,7 +132,10 @@ export function SignupForm({ next, email, code }: { next?: string; email?: strin
         <Input id="email" name="email" type="email" autoComplete="email" required placeholder="nev@iroda.hu" defaultValue={state.values?.email ?? email} />
       </Field>
       <Field label="Jelszó" htmlFor="password" hint="Legalább 8 karakter.">
-        <Input id="password" name="password" type="password" autoComplete="new-password" minLength={8} maxLength={72} required />
+        <PasswordInput id="password" name="password" autoComplete="new-password" minLength={8} maxLength={72} required strength />
+      </Field>
+      <Field label="Jelszó még egyszer" htmlFor="confirm">
+        <PasswordInput id="confirm" name="confirm" autoComplete="new-password" required />
       </Field>
       {!invited && (
         <Field label="Meghívókód (ha van)" htmlFor="signup_code" hint="Kóddal 30 napig ingyenes. Kód nélkül a regisztráció után előfizetéssel kezdheted.">
@@ -157,10 +170,12 @@ export function SignupForm({ next, email, code }: { next?: string; email?: strin
           .
         </span>
       </label>
+      <Turnstile resetKey={state} />
       <Button type="submit" size="lg" className="mt-1 w-full" disabled={pending}>
         {pending ? "Fiók létrehozása…" : "Regisztráció"}
       </Button>
     </form>
+    </>
   );
 }
 
@@ -173,6 +188,7 @@ export function ForgotPasswordForm() {
       <Field label="E-mail-cím" htmlFor="email">
         <Input id="email" name="email" type="email" autoComplete="email" required placeholder="nev@iroda.hu" defaultValue={state.values?.email} />
       </Field>
+      <Turnstile resetKey={state} />
       <Button type="submit" size="lg" className="w-full" disabled={pending}>
         {pending ? "Küldés…" : "Link küldése"}
       </Button>
@@ -186,10 +202,10 @@ export function ResetPasswordForm() {
     <form action={action} className="mt-8 flex flex-col gap-5">
       <FormError message={state.error} />
       <Field label="Új jelszó" htmlFor="password" hint="Legalább 8 karakter.">
-        <Input id="password" name="password" type="password" autoComplete="new-password" minLength={8} maxLength={72} required />
+        <PasswordInput id="password" name="password" autoComplete="new-password" minLength={8} maxLength={72} required strength />
       </Field>
       <Field label="Új jelszó még egyszer" htmlFor="confirm">
-        <Input id="confirm" name="confirm" type="password" autoComplete="new-password" required />
+        <PasswordInput id="confirm" name="confirm" autoComplete="new-password" required />
       </Field>
       <Button type="submit" size="lg" className="w-full" disabled={pending}>
         {pending ? "Mentés…" : "Jelszó mentése"}

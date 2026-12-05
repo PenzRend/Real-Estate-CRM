@@ -5,6 +5,11 @@ import type { ReactNode } from "react";
 import { ReopenTourButton } from "@/components/app-shell/product-tour";
 import { NotificationsSetting } from "@/components/settings/notifications";
 import { PasswordForm, ProfileForm } from "@/components/settings/settings-forms";
+import { DeleteAccountForm, EmailForm, SignOutOthers } from "@/components/settings/account-forms";
+import { accountMemberships } from "@/lib/account/delete";
+import { blockedMessage, planAccountDeletion } from "@/lib/account/deletion";
+import { hasPasswordLogin } from "@/lib/account/password";
+import { createClient } from "@/lib/supabase/server";
 import { TeamInvites } from "@/components/settings/team";
 import { LeadAssignment } from "@/components/team/lead-assignment";
 import { leadSettings } from "@/lib/team/office-data";
@@ -153,7 +158,20 @@ async function TeamSection({ user }: { user: Awaited<ReturnType<typeof getCurren
 
 async function SettingsContent() {
   const user = await getCurrentUser();
-  const [mailboxes, feedActive, calendars, feed, phoneKeys, ai] = await Promise.all([isMailCryptoConfigured() ? listMailboxes(user) : [], hasCalendarFeed(user), listSubscriptions(user), feedStatus(user), listPhoneKeys(user), aiUsage(user)]);
+  const [mailboxes, feedActive, calendars, feed, phoneKeys, ai, memberships, authUser] = await Promise.all([
+    isMailCryptoConfigured() ? listMailboxes(user) : [],
+    hasCalendarFeed(user),
+    listSubscriptions(user),
+    feedStatus(user),
+    listPhoneKeys(user),
+    aiUsage(user),
+    // The deletion action checks again; a failed read only hides the preview.
+    accountMemberships(user).catch(() => []),
+    createClient().then((s) => s.auth.getUser()),
+  ]);
+  const hasPassword = hasPasswordLogin(authUser.data.user?.app_metadata);
+  const deletion = planAccountDeletion(memberships);
+  const deletedNames = memberships.filter((m) => deletion.deleteWorkspaces.includes(m.organizationId)).map((m) => m.name);
   // One line on the calendars: which are shown in Flavio, and whether the subscription link is on.
   const calendarParts = [
     ...mailboxes.filter((m) => m.can_calendar && m.status !== "revoked").map((m) => (m.provider === "outlook" ? "Outlook-naptár" : "Google Naptár")),
@@ -279,9 +297,27 @@ async function SettingsContent() {
           )}
         </FormSection>
 
-        <FormSection number="05" title="Jelszó">
+        <FormSection number="05" title="Fiók" description="Bejelentkezési e-mail-cím, jelszó és a többi eszköz.">
           <div className="sm:col-span-2">
-            <PasswordForm />
+            <p className="mb-3 text-sm font-medium text-ink">E-mail-cím módosítása</p>
+            <EmailForm email={user.email} hasPassword={hasPassword} />
+          </div>
+          <div className="border-t border-border pt-5 sm:col-span-2">
+            <p className="mb-3 text-sm font-medium text-ink">Jelszó módosítása</p>
+            <PasswordForm hasPassword={hasPassword} />
+          </div>
+          <div className="sm:col-span-2">
+            <SignOutOthers />
+          </div>
+        </FormSection>
+
+        <FormSection number="06" title="Fiók törlése" description="A fiókod és a személyes adataid végleges törlése.">
+          <div className="sm:col-span-2">
+            <DeleteAccountForm
+              blocked={deletion.blocked.length ? blockedMessage(deletion.blocked) : null}
+              workspacesDeleted={deletedNames}
+              hasPassword={hasPassword}
+            />
           </div>
         </FormSection>
       </div>

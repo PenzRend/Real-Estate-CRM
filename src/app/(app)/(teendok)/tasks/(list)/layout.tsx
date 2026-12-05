@@ -4,15 +4,19 @@ import { PageTransition } from "@/components/ui/list-suspense";
 import { PageHeader } from "@/components/ui/page";
 import { ViewTabs, ViewTabsPlaceholder } from "@/components/ui/view-tabs";
 import { getCurrentUser } from "@/lib/auth";
-import { listClientOptions } from "@/lib/db/activity";
+import { listClientOptions, listPropertyOptions } from "@/lib/db/activity";
 import { taskViews } from "@/lib/tasks/views";
 
 async function TaskForm() {
   const user = await getCurrentUser();
-  return <TasksPageForm clients={await listClientOptions(user)} />;
+  const [clients, properties] = await Promise.all([listClientOptions(user), listPropertyOptions(user)]);
+  return <TasksPageForm clients={clients} properties={properties} />;
 }
 
-/** What stays while Feladatok switches tabs: the header, the new-task form and the tabs. Only the list (page.tsx) loads. */
+/**
+ * What stays while Feladatok switches tabs: the header, the new-task form and the tabs. Only the list (page.tsx) loads.
+ * In a route group so the edit page (/tasks/[id]/edit) is not wrapped in it.
+ */
 export default function TasksLayout({ children }: { children: ReactNode }) {
   return (
     <PageTransition className="flex flex-col gap-6">
@@ -21,7 +25,7 @@ export default function TasksLayout({ children }: { children: ReactNode }) {
       <Suspense
         fallback={
           <div inert>
-            <NewTaskForm clients={[]} />
+            <NewTaskForm clients={[]} properties={[]} />
           </div>
         }
       >

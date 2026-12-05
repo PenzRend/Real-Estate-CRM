@@ -64,6 +64,15 @@ export function DuplicateWatch({ kind, excludeId }: { kind: "client" | "property
                     {d.agent && `, felelős: ${d.agent}`}
                     {d.archived && " (archivált)"}
                   </span>
+                  {/* Editing an existing client: the two can be merged instead. */}
+                  {kind === "client" && excludeId && (
+                    <>
+                      {" "}
+                      <Link href={`/clients/${excludeId}/osszevonas?with=${d.id}`} className="font-medium text-ink underline underline-offset-2">
+                        Összevonás
+                      </Link>
+                    </>
+                  )}
                 </li>
               ))}
             </ul>
