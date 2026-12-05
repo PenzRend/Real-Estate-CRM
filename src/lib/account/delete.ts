@@ -56,8 +56,7 @@ export async function deleteOwnAccount(user: CurrentUser): Promise<{ ok: true } 
   // Read the Google tokens before the rows go; revoked only once the deletion went through.
   const { data: mailboxes } = await admin.from("mailboxes").select("provider, refresh_token_enc").eq("user_id", user.id);
 
-  const supabase = await createClient();
-  const { data, error } = await supabase.rpc("delete_own_account");
+  const { data, error } = await admin.rpc("delete_own_account", { p_user_id: user.id });
   if (error) {
     // Someone joined one of the user's workspaces in the meantime.
     if (error.message.includes("owner_with_members")) return { ok: false, error: "Egy munkaterületednek közben új tagja lett. Frissítsd az oldalt, és nézd meg újra." };

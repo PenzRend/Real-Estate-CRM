@@ -53,8 +53,14 @@ function ToastItem({ t }: { t: Toast }) {
           disabled={state === "undoing"}
           onClick={async () => {
             setState("undoing");
-            await t.undo!().catch(() => undefined);
-            setState("undone");
+            try {
+              await t.undo!();
+              setState("undone");
+            } catch (e) {
+              // The undo didn't go through: say so instead of "Visszavonva".
+              dismiss(t.id);
+              toast({ message: e instanceof Error && e.name === "UserMessage" ? e.message : "A visszavonás nem sikerült. Próbáld újra." });
+            }
           }}
           className="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 font-medium text-white underline-offset-2 hover:bg-white/10"
         >

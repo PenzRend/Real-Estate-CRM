@@ -42,7 +42,8 @@ export async function loadConversation(user: CurrentUser, id: string): Promise<{
     .from("assistant_messages")
     .select("role, content, meta")
     .eq("conversation_id", id)
-    .order("seq", { ascending: true })
+    // The newest 500, put back in order: a long chat keeps its latest turns.
+    .order("seq", { ascending: false })
     .limit(500);
   if (error) {
     console.error("assistant messages load failed", error.code);
@@ -51,7 +52,7 @@ export async function loadConversation(user: CurrentUser, id: string): Promise<{
   return {
     id: conversation.id as string,
     title: conversation.title as string,
-    messages: (rows ?? []).map(readSavedMessage).filter((m): m is SavedMessage => m !== null),
+    messages: [...(rows ?? [])].reverse().map(readSavedMessage).filter((m): m is SavedMessage => m !== null),
   };
 }
 

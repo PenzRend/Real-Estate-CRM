@@ -61,7 +61,10 @@ export function TaskMenu({ id, title, dueAt, done }: { id: string; title: string
       const previous = r.previous;
       toast({
         message: `Halasztva: ${formatDateTime(r.dueAt)}`,
-        undo: () => restoreTaskDueAction(id, previous),
+        undo: async () => {
+          const u = await restoreTaskDueAction(id, previous);
+          if (!u.ok) throw Object.assign(new Error(u.error), { name: "UserMessage" });
+        },
         undoneMessage: "A határidő visszaállt.",
       });
     });

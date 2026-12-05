@@ -52,20 +52,19 @@ update public.profiles p set email = u.email
 
 -- 2. Account deletion ------------------------------------------------------------
 
-create function public.delete_own_account()
+create function public.delete_own_account(p_user_id uuid)
 returns jsonb
 language plpgsql
 security definer
 set search_path = ''
 as $$
 declare
-  uid uuid := auth.uid();
-  user_email text;
+  uid uuid := p_user_id;
   sole uuid[];
   files jsonb := '[]'::jsonb;
 begin
   if uid is null then
-    raise exception 'not signed in' using errcode = '42501';
+    raise exception 'no user' using errcode = '22004';
   end if;
 
   -- Lock the user's workspaces so nobody joins one while it is being deleted.
@@ -103,17 +102,13 @@ begin
   delete from public.mailboxes where user_id = uid;
   delete from public.calendar_subscriptions where user_id = uid;
 
-  -- Open invitations to this address (other workspaces' copies of it).
-  select lower(u.email) into user_email from auth.users u where u.id = uid;
-  if user_email is not null then
-    delete from public.organization_invitations where email = user_email and accepted_at is null;
-  end if;
-
   delete from public.organization_members where user_id = uid;
 
   return jsonb_build_object('workspaces', to_jsonb(sole), 'files', files);
 end;
 $$;
 
-revoke all on function public.delete_own_account() from public, anon;
-grant execute on function public.delete_own_account() to authenticated;
+-- Server only (service key), called after the app re-checks the password:
+-- an open session alone must not be enough to delete an account.
+revoke all on function public.delete_own_account(uuid) from public, anon, authenticated;
+grant execute on function public.delete_own_account(uuid) to service_role;

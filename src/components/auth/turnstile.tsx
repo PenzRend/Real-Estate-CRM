@@ -48,13 +48,22 @@ export function Turnstile({ resetKey }: { resetKey?: unknown }) {
       }) ?? null;
   };
 
-  useEffect(
-    () => () => {
+  // Each widget mounts itself once the script is there: next/script calls
+  // onReady for only one of several widgets sharing the script, and not again
+  // after a remount, so wait for window.turnstile instead.
+  useEffect(() => {
+    if (!SITE_KEY) return;
+    mount();
+    const poll = window.setInterval(() => {
+      mount();
+      if (widget.current) window.clearInterval(poll);
+    }, 200);
+    return () => {
+      window.clearInterval(poll);
       if (widget.current && window.turnstile) window.turnstile.remove(widget.current);
       widget.current = null;
-    },
-    [],
-  );
+    };
+  }, []);
 
   useEffect(() => {
     if (lastKey.current === resetKey) return;
@@ -68,7 +77,7 @@ export function Turnstile({ resetKey }: { resetKey?: unknown }) {
     <>
       <input ref={input} type="hidden" name="captcha_token" defaultValue="" />
       <div ref={box} className="min-h-[65px]" />
-      <Script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" strategy="afterInteractive" onReady={mount} />
+      <Script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" strategy="afterInteractive" />
     </>
   );
 }

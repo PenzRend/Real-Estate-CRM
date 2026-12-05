@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import type { ActionResult } from "@/lib/action-failed";
 import { getCurrentUser } from "@/lib/auth";
 import { insertTasks, SaveError, setTaskStatus } from "@/lib/db/activity";
+import { DEFAULT_TIMEZONE } from "@/lib/i18n/format";
 import { checkLinks, deleteTask, getTaskDue, setTaskDue, updateTask } from "@/lib/tasks/data";
 import { isSnoozeChoice, snoozeDue } from "@/lib/tasks/snooze";
 import { parseSnoozeAt, parseTaskEdit, taskId, type TaskEditErrors } from "@/lib/tasks/validation";
@@ -79,7 +80,8 @@ export async function snoozeTaskAction(id: string, to: string): Promise<SnoozeRe
     if (!current.found) return { ok: false, error: "Ez a feladat nem található." };
     dueAt = snoozeDue(to, new Date(), current.dueAt, user.timezone);
   } else {
-    dueAt = parseSnoozeAt(to, user.timezone);
+    // The menu shows and pre-fills times in Budapest time, like the task rows.
+    dueAt = parseSnoozeAt(to, DEFAULT_TIMEZONE);
     if (!dueAt) return { ok: false, error: "Érvénytelen időpont." };
   }
   const r = await setTaskDue(user, id, dueAt);

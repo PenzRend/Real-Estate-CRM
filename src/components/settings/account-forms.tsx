@@ -79,7 +79,7 @@ export function DeleteAccountForm({
               ? `Törlődik minden adattal (ügyfelek, ingatlanok, dokumentumok, előfizetés): ${workspacesDeleted.map((n) => `„${n}”`).join(", ")}.`
               : "Nincs olyan munkaterületed, amelyben egyedül vagy, így munkaterület nem törlődik."}
           </li>
-          <li>A közös munkaterületekből kilépsz; az ott rögzített adatok a csapatnál maradnak.</li>
+          <li>A közös munkaterületekből kilépsz. Az ügyfelek, ingatlanok, ügyletek, feladatok és jegyzetek a csapatnál maradnak; a saját csevegőüzeneteid, a postafiókodból behúzott és onnan küldésre váró levelek, a hívásnaplód és a céljaid törlődnek.</li>
           <li>A bekötött postafiókok és naptárak kapcsolata megszűnik.</li>
           <li>Ha kell, előbb töltsd le az adatokat az Adatok résznél.</li>
         </ul>
