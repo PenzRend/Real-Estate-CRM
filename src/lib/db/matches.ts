@@ -9,6 +9,7 @@ import {
   type MatchProperty,
 } from "@/lib/matching/match";
 import { createClient } from "@/lib/supabase/server";
+import { chunks, fetchAll } from "./fetch-all";
 
 const CLIENT_COLUMNS =
   "id, full_name, client_type, budget_min, budget_max, preferred_locations, preferred_property_types, min_rooms, min_bedrooms, min_area_sqm, max_area_sqm, other_requirements";
@@ -38,14 +39,20 @@ function toMatchProperty<T extends MatchProperty>(r: T): T {
   return { ...r, price: num(r.price), area_sqm: num(r.area_sqm), room_count: num(r.room_count) };
 }
 
-async function decisions(user: CurrentUser, filter: { clientId?: string; propertyId?: string }) {
+/** Decisions for one client, or for the given listings (always narrowed: an org can have far more than one response's worth). */
+async function decisions(user: CurrentUser, filter: { clientId: string } | { propertyIds: string[] }) {
   const supabase = await createClient();
-  let q = supabase.from("property_client_matches").select("property_id, client_id, status").eq("organization_id", user.organization.id);
-  if (filter.clientId) q = q.eq("client_id", filter.clientId);
-  if (filter.propertyId) q = q.eq("property_id", filter.propertyId);
-  const { data, error } = await q.limit(5000);
-  if (error) throw new Error(`Failed to load match decisions: ${error.message}`);
-  return new Map((data ?? []).map((d) => [`${d.property_id}:${d.client_id}`, d.status as Decision]));
+  const load = (propertyIds?: string[]) =>
+    fetchAll<{ property_id: string; client_id: string; status: string }>((from, to) => {
+      let q = supabase.from("property_client_matches").select("property_id, client_id, status").eq("organization_id", user.organization.id);
+      if ("clientId" in filter) q = q.eq("client_id", filter.clientId);
+      if (propertyIds) q = q.in("property_id", propertyIds);
+      return q.order("id").range(from, to);
+    });
+  const rows = await ("clientId" in filter ? load() : Promise.all(chunks(filter.propertyIds).map((ids) => load(ids))).then((r) => r.flat())).catch((e: Error) => {
+    throw new Error(`Failed to load match decisions: ${e.message}`);
+  });
+  return new Map(rows.map((d) => [`${d.property_id}:${d.client_id}`, d.status as Decision]));
 }
 
 async function activeProperties(user: CurrentUser, listingType?: "sale" | "rent", since?: string) {
@@ -65,16 +72,22 @@ async function activeProperties(user: CurrentUser, listingType?: "sale" | "rent"
 
 async function activeClients(user: CurrentUser) {
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("clients")
-    .select(CLIENT_COLUMNS)
-    .eq("organization_id", user.organization.id)
-    .is("archived_at", null)
-    .not("status", "in", INACTIVE_CLIENT)
-    .in("client_type", ["buyer", "investor", "tenant"])
-    .limit(2000);
-  if (error) throw new Error(`Failed to load clients: ${error.message}`);
-  return ((data ?? []) as MatchClient[]).map(toMatchClient);
+  try {
+    const rows = await fetchAll<MatchClient>((from, to) =>
+      supabase
+        .from("clients")
+        .select(CLIENT_COLUMNS)
+        .eq("organization_id", user.organization.id)
+        .is("archived_at", null)
+        .not("status", "in", INACTIVE_CLIENT)
+        .in("client_type", ["buyer", "investor", "tenant"])
+        .order("id")
+        .range(from, to),
+    );
+    return rows.map(toMatchClient);
+  } catch (e) {
+    throw new Error(`Failed to load clients: ${(e as Error).message}`);
+  }
 }
 
 /** Active listings that fit a client, best first. Dismissed ones are left out. */
@@ -124,7 +137,7 @@ export async function matchesForProperty(user: CurrentUser, propertyId: string, 
   // Draft or sold listings are not offered to anyone (a draft can be previewed).
   if (property.status !== "active" && !(preview && property.status === "draft")) return [];
 
-  const [clients, decided] = await Promise.all([activeClients(user), decisions(user, { propertyId })]);
+  const [clients, decided] = await Promise.all([activeClients(user), decisions(user, { propertyIds: [propertyId] })]);
   return clients
     .map((client) => {
       const match = matchClientToProperty(client, property);
@@ -143,13 +156,11 @@ export type Suggestion = { client: MatchClient; property: MatchProperty & { crea
  */
 export async function matchSuggestions(user: CurrentUser, now: Date, limit = 5): Promise<Suggestion[]> {
   const since = new Date(now.getTime() - 14 * 86_400_000).toISOString();
-  const [properties, clients, decided] = await Promise.all([
-    activeProperties(user, undefined, since),
-    activeClients(user),
-    decisions(user, {}),
-  ]);
+  const [recent, clients] = await Promise.all([activeProperties(user, undefined, since), activeClients(user)]);
+  const properties = recent.slice(0, 50);
+  const decided = await decisions(user, { propertyIds: properties.map((p) => p.id) });
   const out: Suggestion[] = [];
-  for (const property of properties.slice(0, 50)) {
+  for (const property of properties) {
     for (const client of clients) {
       if (decided.has(`${property.id}:${client.id}`)) continue;
       const match = matchClientToProperty(client, property);

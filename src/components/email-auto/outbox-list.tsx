@@ -16,6 +16,7 @@ const when = new Intl.DateTimeFormat("hu-HU", { month: "short", day: "numeric", 
 const statusBadge: Record<OutboxItem["status"], { tone: "warning" | "accent" | "success" | "danger" | "neutral"; label: string }> = {
   awaiting_approval: { tone: "warning", label: "Jóváhagyásra vár" },
   queued: { tone: "accent", label: "Ütemezve" },
+  sending: { tone: "accent", label: "Küldés alatt" },
   sent: { tone: "success", label: "Elküldve" },
   failed: { tone: "danger", label: "Nem ment el" },
   cancelled: { tone: "neutral", label: "Visszavonva" },
@@ -85,7 +86,12 @@ function Row({ item }: { item: OutboxItem }) {
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => start(() => approveOutboxAction(item.id, edits).catch(actionFailed).then(() => void toast({ message: "Jóváhagyva – a megadott időben elmegy." })))}
+                  onClick={() =>
+                    start(async () => {
+                      const r = await approveOutboxAction(item.id, edits).catch(actionFailed);
+                      toast({ message: r.ok ? "Jóváhagyva – a megadott időben elmegy." : r.error });
+                    })
+                  }
                   className="inline-flex items-center gap-1.5 rounded-full border border-border-strong bg-background px-3.5 py-1.5 text-xs font-medium text-ink hover:bg-surface-strong"
                 >
                   <Check className="size-3.5" /> Jóváhagyás ({when.format(new Date(item.scheduledAt))})
@@ -94,7 +100,12 @@ function Row({ item }: { item: OutboxItem }) {
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => start(() => cancelOutboxAction(item.id).catch(actionFailed).then(() => void toast({ message: "Visszavonva, nem megy el." })))}
+                onClick={() =>
+                  start(async () => {
+                    const r = await cancelOutboxAction(item.id).catch(actionFailed);
+                    toast({ message: r.ok ? "Visszavonva, nem megy el." : r.error });
+                  })
+                }
                 className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-muted hover:text-danger"
               >
                 <X className="size-3.5" /> Visszavonás
@@ -118,7 +129,7 @@ export function OutboxList({ items }: { items: OutboxItem[] }) {
         <Clock className="size-4" /> Még nincs automatikus levél. Kapcsolj be egy szabályt lent, és a megfelelő pillanatban itt jelennek meg.
       </p>
     );
-  const order: OutboxItem["status"][] = ["awaiting_approval", "queued", "failed", "sent", "cancelled"];
+  const order: OutboxItem["status"][] = ["awaiting_approval", "queued", "sending", "failed", "sent", "cancelled"];
   const sorted = [...items].sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status));
   return <ul className={cn("divide-y divide-border rounded-3xl border border-border bg-background")}>{sorted.map((i) => <Row key={i.id} item={i} />)}</ul>;
 }

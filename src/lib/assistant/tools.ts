@@ -395,6 +395,8 @@ async function searchEmails(ctx: Ctx, a: z.infer<typeof toolSchemas.search_email
     .from("emails")
     .select("id, direction, from_email, from_name, subject, snippet, received_at, portal, client_id, status")
     .eq("user_id", ctx.user.id)
+    // Only this workspace's mailboxes: the same agent may be in another office too.
+    .eq("organization_id", ctx.user.organization.id)
     .order("received_at", { ascending: false })
     .limit(20);
   if (a.status) q = q.eq("status", a.status);

@@ -135,7 +135,8 @@ export async function addOfficeDocument(user: CurrentUser, d: { path: string; fi
     mime_type: d.mimeType.slice(0, 200) || null,
   }).select("id").single();
   if (error || !inserted) {
-    await supabase.storage.from(DOCUMENTS_BUCKET).remove([d.path]);
+    // 23505: the path is already another document's file, so it isn't ours to clean up.
+    if (error?.code !== "23505") await supabase.storage.from(DOCUMENTS_BUCKET).remove([d.path]);
     console.error("office document save failed", error?.code);
     return { ok: false as const, error: "A fájlt nem sikerült menteni." };
   }

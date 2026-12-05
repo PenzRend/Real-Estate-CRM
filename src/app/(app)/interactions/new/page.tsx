@@ -15,8 +15,8 @@ export const metadata: Metadata = { title: "Rögzítés" };
 async function CaptureContent({ searchParams }: Pick<PageProps<"/interactions/new">, "searchParams">) {
   const params = await searchParams;
   const user = await getCurrentUser();
-  const [clients, properties] = await Promise.all([listClientOptions(user), listPropertyOptions(user)]);
   const one = (k: string) => (typeof params[k] === "string" ? (params[k] as string) : undefined);
+  const [clients, properties] = await Promise.all([listClientOptions(user, { include: one("client") }), listPropertyOptions(user, { include: one("property") })]);
   const clientId = clients.some((c) => c.id === one("client")) ? one("client") : undefined;
   const propertyId = properties.some((p) => p.id === one("property")) ? one("property") : undefined;
   const type = one("type") && one("type")! in interactionTypeLabels ? one("type") : undefined;
@@ -37,6 +37,11 @@ async function CaptureContent({ searchParams }: Pick<PageProps<"/interactions/ne
         title={email ? (emailRow?.portal ? `Érdeklődés: ${emailRow.portal}` : "Levél feldolgozása") : client ? `Beszélgetés: ${client.name}` : "Mi történt?"}
         description="Írd le vagy mondd el pár mondatban. Az AI kitölti az ügyfél adatait, a határidőket és a teendőket, te csak jóváhagyod."
       />
+      {(clients.truncated || properties.truncated) && (
+        <p className="text-sm text-muted">
+          A választólisták csak a legutóbb módosított ügyfeleket és a legújabb ingatlanokat mutatják. Régebbihez nyisd meg az ügyfél vagy az ingatlan oldalát, és onnan rögzíts.
+        </p>
+      )}
       <CaptureWorkspace
         clients={clients}
         properties={properties}

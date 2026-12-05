@@ -1,5 +1,5 @@
 import "server-only";
-import { publicHostProblem } from "@/lib/net/public-host";
+import { PublicHostError, publicRequest, PublicResponseTooLarge } from "@/lib/net/public-host";
 import { calendarQuery, hrefIn, parseCalendarData, parseCalendars, type DavCalendar } from "./caldav-xml";
 
 // CalDAV, the calendar protocol of iCloud (and Fastmail, Nextcloud, Zoho…):
@@ -21,35 +21,36 @@ type Login = { username: string; password: string };
 
 const MAX_BYTES = 10_000_000;
 
-/** One WebDAV request: public hosts only, redirects followed by hand (each re-checked), size- and time-limited. */
+/**
+ * One WebDAV request: https and public hosts only, connected to by the checked
+ * address, redirects followed by hand (each re-checked), size- and time-limited.
+ */
 async function dav(url: string, login: Login, method: "PROPFIND" | "REPORT", depth: 0 | 1, body: string): Promise<{ url: string; text: string }> {
   let target = new URL(url);
   for (let hop = 0; hop < 5; hop++) {
     if (target.protocol !== "https:") throw new CalDavError("A naptárszerver csak titkosított (https) kapcsolattal érhető el.");
-    const problem = await publicHostProblem(target.hostname);
-    if (problem) throw new CalDavError(problem);
-    const res = await fetch(target, {
+    const res = await publicRequest(target, {
       method,
-      redirect: "manual",
       headers: {
         Authorization: `Basic ${Buffer.from(`${login.username}:${login.password}`).toString("base64")}`,
         Depth: String(depth),
         "Content-Type": "application/xml; charset=utf-8",
       },
       body,
-      signal: AbortSignal.timeout(20_000),
-    }).catch(() => {
+      timeoutMs: 20_000,
+      maxBytes: MAX_BYTES,
+    }).catch((error) => {
+      if (error instanceof PublicHostError) throw new CalDavError(error.message);
+      if (error instanceof PublicResponseTooLarge) throw new CalDavError("A naptár túl nagy.");
       throw new CalDavError("A naptárszerver nem érhető el.");
     });
-    if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
-      target = new URL(res.headers.get("location")!, target);
+    if (res.status >= 300 && res.status < 400 && res.location) {
+      target = new URL(res.location, target);
       continue;
     }
     if (res.status === 401 || res.status === 403) throw new CalDavError("Az Apple nem fogadta el a belépést. Ellenőrizd, hogy jó-e az Apple ID, és hogy az Apple-től kapott új jelszót másoltad-e be (nem a rendes jelszavadat).", true);
-    if (res.status !== 207 && !res.ok) throw new CalDavError(`A naptárszerver hibát adott (${res.status}).`);
-    const text = await res.text();
-    if (text.length > MAX_BYTES) throw new CalDavError("A naptár túl nagy.");
-    return { url: target.toString(), text };
+    if (res.status !== 207 && (res.status < 200 || res.status >= 300)) throw new CalDavError(`A naptárszerver hibát adott (${res.status}).`);
+    return { url: target.toString(), text: res.body.toString("utf8") };
   }
   throw new CalDavError("A naptárszerver túl sokszor irányított át.");
 }

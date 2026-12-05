@@ -36,6 +36,7 @@ export function DealField({
   const saved = useRef(value);
   const [state, setState] = useState<"idle" | "saved" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const id = `deal-${field}`;
 
@@ -47,8 +48,10 @@ export function DealField({
         saved.current = next;
         setState("saved");
         setError(null);
+        setWarning(("warning" in r && r.warning) || null);
       } else {
         setState("error");
+        setWarning(null);
         setError(("error" in r && r.error) || "A mentés nem sikerült.");
       }
     });
@@ -92,7 +95,13 @@ export function DealField({
           onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
         />
       )}
-      {error ? <p className="text-xs text-danger">{error}</p> : hint && <p className="text-xs text-subtle">{hint}</p>}
+      {error ? (
+        <p className="text-xs text-danger">{error}</p>
+      ) : warning ? (
+        <p className="text-xs text-warning">{warning}</p>
+      ) : (
+        hint && <p className="text-xs text-subtle">{hint}</p>
+      )}
     </div>
   );
 }

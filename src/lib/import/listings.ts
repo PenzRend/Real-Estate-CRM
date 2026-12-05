@@ -269,7 +269,7 @@ export function rowToListing(row: string[], roles: ListingRole[]): ListingDraft 
   if (elevator != null) features.elevator = elevator;
   if (get("heating")) features.heating = get("heating").slice(0, 100);
   const year = parseNumber(get("year_built"));
-  if (year != null && year >= 1500 && year <= 2100) features.year_built = Math.round(year);
+  if (year != null && year >= 1500 && year <= new Date().getFullYear() + 5) features.year_built = Math.round(year);
   const common = get("common_cost") ? parseNumber(get("common_cost")) : null;
   if (common != null && common < 1e7) features.common_cost_huf = Math.round(common);
 

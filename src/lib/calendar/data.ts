@@ -7,12 +7,12 @@ import { decryptToken, encryptToken } from "@/lib/mail/crypto";
 import { MailAccessRevoked } from "@/lib/mail/google";
 import { calendarLabels } from "@/lib/mail/provider";
 import { listMailboxes, mailboxWithToken } from "@/lib/mail/sync";
-import { publicHostProblem } from "@/lib/net/public-host";
+import { PublicHostError, publicRequest, PublicResponseTooLarge } from "@/lib/net/public-host";
 import { createClient } from "@/lib/supabase/server";
 import { CalendarApiDisabled, CalendarNotAllowed, listEvents } from "@/lib/viewings/calendar";
 import { CalDavError, calendarEventsIcs, discoverCalendars, ICLOUD_CALDAV } from "./caldav";
 import { nearestColor } from "./caldav-xml";
-import { eventsInRange, type ImportedEvent } from "./ics-import";
+import { eventsInRange, icsBudget, type ImportedEvent } from "./ics-import";
 import type { CalendarEvent } from "./week";
 
 // The Flavio calendar: the workspace's viewings, the agent's tasks, their own
@@ -44,42 +44,30 @@ export function normalizeCalendarUrl(raw: string): string | null {
   }
 }
 
-async function assertPublicHost(url: URL) {
-  const problem = await publicHostProblem(url.hostname);
-  if (problem) throw new IcsFetchError(problem);
-}
-
-/** Downloads an iCal file: public hosts only (also after redirects), size- and time-limited, cached for a few minutes. */
+/**
+ * Downloads an iCal file: public hosts only (also after redirects, and connected
+ * to by the checked address), size- and time-limited, cached for a few minutes.
+ * Plain http stays allowed: some office/booking systems still publish feeds
+ * that way, and the address check (not the scheme) is what keeps it outward.
+ */
 async function fetchIcs(link: string, fresh = false): Promise<string> {
   const hit = cache.get(link);
   if (!fresh && hit && Date.now() - hit.at < CACHE_MS) return hit.text;
   let url = new URL(link);
   for (let hop = 0; hop < 4; hop++) {
-    await assertPublicHost(url);
-    const res = await fetch(url, { redirect: "manual", headers: { Accept: "text/calendar, */*" }, signal: AbortSignal.timeout(15_000) }).catch(() => {
+    const res = await publicRequest(url, { headers: { Accept: "text/calendar, */*" }, timeoutMs: 15_000, maxBytes: MAX_ICS_BYTES }).catch((error) => {
+      if (error instanceof PublicHostError) throw new IcsFetchError(error.message);
+      if (error instanceof PublicResponseTooLarge) throw new IcsFetchError("A naptár túl nagy.");
       throw new IcsFetchError("A naptár nem érhető el.");
     });
-    if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
-      url = new URL(res.headers.get("location")!, url);
+    if (res.status >= 300 && res.status < 400 && res.location) {
+      url = new URL(res.location, url);
       if (url.protocol !== "https:" && url.protocol !== "http:") throw new IcsFetchError("A naptár nem érhető el.");
       continue;
     }
     if (res.status === 401 || res.status === 403 || res.status === 404) throw new IcsFetchError("A link már nem érvényes, vagy a naptár nem nyilvános.");
-    if (!res.ok || !res.body) throw new IcsFetchError("A naptár nem érhető el.");
-    const reader = res.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > MAX_ICS_BYTES) {
-        await reader.cancel();
-        throw new IcsFetchError("A naptár túl nagy.");
-      }
-      chunks.push(value);
-    }
-    const text = Buffer.concat(chunks).toString("utf8");
+    if (res.status < 200 || res.status >= 300) throw new IcsFetchError("A naptár nem érhető el.");
+    const text = res.body.toString("utf8");
     if (!/BEGIN:VCALENDAR/i.test(text.slice(0, 2000))) throw new IcsFetchError("Ez a link nem naptárfájlra (iCal) mutat.");
     cache.set(link, { at: Date.now(), text });
     return text;
@@ -232,7 +220,9 @@ async function davEvents(id: string, url: string, login: { username: string; pas
   const key = `${id}|${from.toISOString()}|${to.toISOString()}`;
   const hit = davCache.get(key);
   if (hit && Date.now() - hit.at < CACHE_MS / 2) return hit.events;
-  const events = (await calendarEventsIcs(url, login, from, to)).flatMap((ics) => eventsInRange(ics, from, to));
+  // One budget for the whole calendar: CalDAV sends each event as its own document.
+  const budget = icsBudget();
+  const events = (await calendarEventsIcs(url, login, from, to)).flatMap((ics) => eventsInRange(ics, from, to, budget));
   if (davCache.size > 500) davCache.clear();
   davCache.set(key, { at: Date.now(), events });
   return events;

@@ -1,6 +1,7 @@
 import "server-only";
 import type { CurrentUser } from "@/lib/auth";
 import { insertInteraction, insertTasks, SaveError, touchClient } from "@/lib/db/activity";
+import { discardNewClient } from "@/lib/db/clients";
 import { zonedLocalToUtc } from "@/lib/i18n/timezone";
 import { MailAccessRevoked } from "@/lib/mail/google";
 import { mailboxWithToken } from "@/lib/mail/sync";
@@ -336,7 +337,7 @@ export async function bookViewing(user: CurrentUser, input: BookingInput, now: D
   if (error || !row) {
     console.error("viewing insert failed", error?.code);
     // Undo the client made for this booking, so trying again doesn't create a duplicate.
-    if (!input.clientId) await supabase.from("clients").delete().eq("id", clientId).eq("organization_id", org);
+    if (!input.clientId) await discardNewClient(user, clientId);
     return { ok: false, error: "A megtekintés mentése nem sikerült. Próbáld újra." };
   }
 

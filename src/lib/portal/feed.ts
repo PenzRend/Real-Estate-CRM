@@ -3,6 +3,7 @@ import type { CurrentUser } from "@/lib/auth";
 import { MEDIA_BUCKET } from "@/lib/media/rules";
 import { appOrigin } from "@/lib/origin";
 import { hashSecretToken, newSecretToken } from "@/lib/secret-token";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { buildListingFeed, type FeedListing } from "./feed-xml";
 import { buildJofogasFeed, type JofogasListing } from "./jofogas-xml";
@@ -55,7 +56,10 @@ export async function listingFeedPhoto(token: string, mediaId: string) {
   const supabase = await createClient();
   const { data: path } = await supabase.rpc("listing_feed_photo", { p_token_hash: hashSecretToken(token), p_media_id: mediaId });
   if (typeof path !== "string") return null;
-  const { data: file } = await supabase.storage.from(MEDIA_BUCKET).download(path);
+  // The token check above picked this one photo; the bucket has no anonymous read access.
+  const admin = createAdminClient();
+  if (!admin) return null;
+  const { data: file } = await admin.storage.from(MEDIA_BUCKET).download(path);
   return file;
 }
 

@@ -1,5 +1,6 @@
 import "server-only";
 import type { CurrentUser } from "@/lib/auth";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { db } from "@/lib/supabase/db";
 
 // The Napló: one line for everything Flavio did by itself or on the agent's
@@ -9,15 +10,21 @@ import { db } from "@/lib/supabase/db";
 export type Actor = "assistant" | "automation" | "dictation";
 export type LogEntry = { id: string; actor: Actor; summary: string; href: string | null; createdAt: string; userName: string | null };
 
+const SITE_PATH = /^\/([^/\\][^\\]*)?$/;
+
 export async function logActivity(user: CurrentUser, actor: Actor, summary: string, href: string | null = null) {
   try {
-    const supabase = await db();
+    // Users may write only assistant and dictation lines (RLS), so nobody can
+    // forge an automation line; those go in with the service key, for the
+    // workspace and user the server already resolved.
+    const supabase = (actor === "automation" ? createAdminClient() : null) ?? (await db());
     const { error } = await supabase.from("activity_log").insert({
       organization_id: user.organization.id,
       user_id: user.id,
       actor,
       summary: summary.replace(/\s+/g, " ").trim().slice(0, 500) || "Művelet",
-      href: href && href.startsWith("/") ? href.slice(0, 300) : null,
+      // A path on this site only: "//host" and "/\host" would leave it (the database checks the same).
+      href: href && SITE_PATH.test(href) ? href.slice(0, 300) : null,
     });
     if (error) console.error("activity log insert failed", error.code);
   } catch (e) {

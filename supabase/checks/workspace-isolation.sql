@@ -19,8 +19,9 @@ declare
   victim_client uuid;
   own_client uuid;
   t text;
+  has_org boolean;
+  has_user boolean;
   n bigint;
-  expected int;
   failures int := 0;
   report text := '';
 begin
@@ -40,20 +41,35 @@ begin
   perform set_config('request.jwt.claims', json_build_object('sub', intruder, 'role', 'authenticated')::text, true);
   execute 'set local role authenticated';
 
-  -- Reads: only the intruder's own profile, workspace and membership.
-  for t in
-    select c.relname from pg_class c join pg_namespace ns on ns.oid = c.relnamespace
+  -- Reads: nothing outside the intruder's own workspace. Their own rows (the
+  -- profile, the membership, the folders every new workspace starts with) are
+  -- fine, so only other workspaces' and other users' rows are counted.
+  for t, has_org, has_user in
+    select c.relname,
+      exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'organization_id' and not a.attisdropped),
+      exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'user_id' and not a.attisdropped)
+    from pg_class c join pg_namespace ns on ns.oid = c.relnamespace
     where ns.nspname = 'public' and c.relkind = 'r' order by 1
   loop
+    -- The price list is public on purpose.
+    if t = 'plans' then
+      report := report || E'\nok   read plans (public price list, skipped)';
+      continue;
+    end if;
     begin
-      execute format('select count(*) from public.%I', t) into n;
+      execute case
+        when t = 'organizations' then 'select count(*) from public.organizations where id <> $1'
+        when t = 'profiles' then 'select count(*) from public.profiles where id <> $2'
+        when has_org then format('select count(*) from public.%I where organization_id is distinct from $1', t)
+        when has_user then format('select count(*) from public.%I where user_id is distinct from $2', t)
+        else format('select count(*) from public.%I', t)
+      end into n using own_org, intruder;
     exception when insufficient_privilege then
       n := 0;
     end;
-    expected := case when t in ('organizations', 'organization_members', 'profiles') then 1 else 0 end;
-    if n <> expected then
+    if n <> 0 then
       failures := failures + 1;
-      report := report || format(E'\nFAIL read %s: sees %s rows, expected %s', t, n, expected);
+      report := report || format(E'\nFAIL read %s: sees %s rows of others', t, n);
     else
       report := report || format(E'\nok   read %s', t);
     end if;

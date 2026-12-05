@@ -23,7 +23,7 @@ async function NewDeal({ searchParams }: Pick<PageProps<"/deals/new">, "searchPa
       .not("status", "in", "(sold,rented)")
       .order("created_at", { ascending: false })
       .limit(500),
-    listClientOptions(user),
+    listClientOptions(user, { include: typeof params.buyer === "string" ? params.buyer : null }),
   ]);
   const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : null);
 

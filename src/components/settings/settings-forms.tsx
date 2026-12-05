@@ -77,6 +77,11 @@ export function PasswordForm() {
   }, [state]);
   return (
     <form ref={form} action={action} className="grid gap-5 sm:grid-cols-2">
+      <div className="sm:col-span-2">
+        <Field label="Jelenlegi jelszó" htmlFor="current">
+          <Input id="current" name="current" type="password" autoComplete="current-password" required />
+        </Field>
+      </div>
       <Field label="Új jelszó" htmlFor="password" hint="Legalább 8 karakter.">
         <Input id="password" name="password" type="password" autoComplete="new-password" minLength={8} maxLength={72} required />
       </Field>

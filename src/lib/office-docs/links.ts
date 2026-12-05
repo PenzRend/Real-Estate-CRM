@@ -1,4 +1,5 @@
 import "server-only";
+import { deleteOutcome, NOT_YOURS, type ActionResult } from "@/lib/action-failed";
 import type { CurrentUser } from "@/lib/auth";
 import { isRefKind, refKey, resolveRefs, type RefCard, type RefKind } from "@/lib/chat/refs";
 import { DOCUMENTS_BUCKET } from "@/lib/documents/data";
@@ -48,10 +49,13 @@ export async function linkDocument(user: CurrentUser, documentId: string, kind: 
   return { ok: true as const };
 }
 
-export async function unlinkDocument(user: CurrentUser, linkId: string) {
-  if (!UUID.test(linkId)) return;
+export async function unlinkDocument(user: CurrentUser, linkId: string): Promise<ActionResult> {
+  if (!UUID.test(linkId)) return { ok: false, error: "Ismeretlen kapcsolat." };
   const supabase = await createClient();
-  await supabase.from("office_document_links").delete().eq("id", linkId).eq("organization_id", user.organization.id);
+  const r = await supabase.from("office_document_links").delete().eq("id", linkId).eq("organization_id", user.organization.id).select("id");
+  const outcome = deleteOutcome(r, "document link");
+  // Only the one who linked it, or a manager, may unlink it.
+  return outcome.ok || outcome.error !== NOT_YOURS ? outcome : { ok: false, error: "Ezt a kapcsolást csak az bonthatja, aki létrehozta, vagy a csapat tulajdonosa, adminja." };
 }
 
 /** The files linked to one client, listing or deal, newest first, with download links. */

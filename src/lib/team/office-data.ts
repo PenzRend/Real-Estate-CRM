@@ -2,6 +2,7 @@ import "server-only";
 import type { CurrentUser } from "@/lib/auth";
 import { commission } from "@/lib/deals/logic";
 import { zonedLocalToUtc } from "@/lib/i18n/timezone";
+import { fetchAll } from "@/lib/db/fetch-all";
 import { createClient } from "@/lib/supabase/server";
 import { listTeam } from "@/lib/team";
 import { monthBounds, officeMonth, type AgentTarget } from "./stats";
@@ -15,27 +16,36 @@ export async function officeStats(user: CurrentUser, month: string) {
   const b = monthBounds(month);
   const from = zonedLocalToUtc(`${b.start}T00:00`)!;
   const to = zonedLocalToUtc(`${b.end}T00:00`)!;
+  type DealRow = { assigned_to: string | null; agreed_price: unknown; commission_percent: unknown; commission_amount: unknown };
+  const DEAL = "assigned_to, agreed_price, commission_percent, commission_amount";
+  // Paged: a response stops at 1000 rows without an error, which would undercount.
   const [team, leads, viewings, listings, won, open, targets] = await Promise.all([
     listTeam(user),
-    supabase.from("clients").select("assigned_to").eq("organization_id", org).gte("created_at", from).lt("created_at", to).limit(10_000),
-    supabase.from("viewings").select("created_by").eq("organization_id", org).eq("status", "completed").gte("starts_at", from).lt("starts_at", to).limit(10_000),
-    supabase.from("properties").select("assigned_to, created_by").eq("organization_id", org).gte("created_at", from).lt("created_at", to).limit(10_000),
-    supabase.from("deals").select("assigned_to, agreed_price, commission_percent, commission_amount").eq("organization_id", org).eq("status", "won").gte("closed_at", from).lt("closed_at", to).limit(5000),
-    supabase.from("deals").select("assigned_to, agreed_price, commission_percent, commission_amount").eq("organization_id", org).eq("status", "open").limit(5000),
+    fetchAll<{ assigned_to: string | null }>((f, t) =>
+      supabase.from("clients").select("assigned_to").eq("organization_id", org).gte("created_at", from).lt("created_at", to).order("id").range(f, t),
+    ),
+    fetchAll<{ created_by: string | null }>((f, t) =>
+      supabase.from("viewings").select("created_by").eq("organization_id", org).eq("status", "completed").gte("starts_at", from).lt("starts_at", to).order("id").range(f, t),
+    ),
+    fetchAll<{ assigned_to: string | null; created_by: string | null }>((f, t) =>
+      supabase.from("properties").select("assigned_to, created_by").eq("organization_id", org).gte("created_at", from).lt("created_at", to).order("id").range(f, t),
+    ),
+    fetchAll<DealRow>((f, t) => supabase.from("deals").select(DEAL).eq("organization_id", org).eq("status", "won").gte("closed_at", from).lt("closed_at", to).order("id").range(f, t)),
+    fetchAll<DealRow>((f, t) => supabase.from("deals").select(DEAL).eq("organization_id", org).eq("status", "open").order("id").range(f, t)),
     supabase.from("agent_targets").select("user_id, commission, deals, listings, viewings").eq("organization_id", org).eq("month", month),
   ]);
   const num = (v: unknown) => (v == null ? null : Number(v));
-  const deal = (d: { assigned_to: string | null; agreed_price: unknown; commission_percent: unknown; commission_amount: unknown }) => ({
+  const deal = (d: DealRow) => ({
     agentId: d.assigned_to,
     commission: commission({ agreed_price: num(d.agreed_price), commission_percent: num(d.commission_percent), commission_amount: num(d.commission_amount) }),
   });
   const stats = officeMonth({
     members: team.members.map((m) => ({ userId: m.userId, name: m.name })),
-    leads: (leads.data ?? []).map((r) => r.assigned_to),
-    viewings: (viewings.data ?? []).map((r) => r.created_by),
-    listings: (listings.data ?? []).map((r) => r.assigned_to ?? r.created_by),
-    wonDeals: (won.data ?? []).map(deal),
-    openDeals: (open.data ?? []).map(deal),
+    leads: leads.map((r) => r.assigned_to),
+    viewings: viewings.map((r) => r.created_by),
+    listings: listings.map((r) => r.assigned_to ?? r.created_by),
+    wonDeals: won.map(deal),
+    openDeals: open.map(deal),
     targets: (targets.data ?? []).map((t) => ({ userId: t.user_id, commission: num(t.commission), deals: t.deals, listings: t.listings, viewings: t.viewings })),
   });
   // Pictures for the agent cards.

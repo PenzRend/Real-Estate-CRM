@@ -68,7 +68,19 @@ export function ListingTableImport() {
             </p>
           </div>
         )}
-        {result.failed > 0 && <p className="text-sm text-danger">{result.failed} sort nem sikerült menteni (hibás adat).</p>}
+        {result.failed > 0 && (
+          <div className="text-sm text-danger">
+            <p>{result.failed} sort nem sikerült menteni. Javítsd a fájlban, és töltsd fel újra (a már átkerülteket kihagyom):</p>
+            <ul className="mt-1 text-xs">
+              {result.problems.slice(0, 30).map((p, i) => (
+                <li key={i}>
+                  {p.title}: {p.reason}
+                </li>
+              ))}
+              {result.problems.length > 30 && <li>és még {result.problems.length - 30}</li>}
+            </ul>
+          </div>
+        )}
         <p className="text-sm text-muted">A fotókat ingatlanonként töltheted fel, vagy hozd át őket a hirdetés linkjéből.</p>
         <div className="flex flex-wrap gap-2">
           <Link href="/properties" className={buttonClasses("primary")}>

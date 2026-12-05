@@ -118,8 +118,9 @@ export async function linkDocumentAction(documentId: string, ref: { kind: string
 
 export async function unlinkDocumentAction(linkId: string) {
   const user = await getCurrentUser();
-  await unlinkDocument(user, String(linkId));
-  refresh();
+  const r = await unlinkDocument(user, String(linkId));
+  if (r.ok) refresh();
+  return r;
 }
 
 export type LinkSuggestion = { kind: "client" | "property" | "deal"; id: string; title: string; detail: string | null };

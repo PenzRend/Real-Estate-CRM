@@ -140,6 +140,14 @@ export async function changeSignupEmail(_: AuthFormState, formData: FormData): P
   if (!found.user || found.user.email_confirmed_at) return { error: startAgain, values };
   if (found.user.email === fresh.data) return { message: sentTo(fresh.data), values };
 
+  // A code meant for one address was checked against the old one at sign-up;
+  // moving the account would hand that address's trial to another.
+  const { data: lockedCodes, error: codeError } = await admin.from("signup_codes").select("email").eq("used_by", pending.id).not("email", "is", null);
+  if (codeError) return { error: startAgain, values };
+  if ((lockedCodes ?? []).some((c) => String(c.email).toLowerCase() !== fresh.data)) {
+    return { error: "A meghívókódod a regisztrációkor megadott címhez szól, ezért a cím nem módosítható. Erősítsd meg a levelet azon a címen, vagy regisztrálj újra a helyes címmel és a hozzá szóló kóddal.", values };
+  }
+
   const { error } = await admin.auth.admin.updateUserById(pending.id, { email: fresh.data });
   if (error) {
     const taken = /already|exists|registered/i.test(error.message);

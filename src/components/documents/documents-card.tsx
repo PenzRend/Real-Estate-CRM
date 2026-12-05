@@ -95,7 +95,10 @@ function Item({ item, propertyId, organizationId }: { item: ChecklistItem; prope
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => (confirming === f.id ? start(() => deleteDocumentAction(f.id)) : setConfirming(f.id))}
+                    onClick={() => (confirming === f.id ? start(async () => {
+                            const r = await deleteDocumentAction(f.id).catch(actionFailed);
+                            if (!r.ok) setError(r.error);
+                          }) : setConfirming(f.id))}
                     onBlur={() => setConfirming(null)}
                     className={cn("inline-flex shrink-0 items-center gap-1", confirming === f.id ? "font-medium text-danger" : "text-subtle hover:text-danger")}
                     aria-label={confirming === f.id ? `${f.fileName} végleges törlése` : `${f.fileName} törlése`}

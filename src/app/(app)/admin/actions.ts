@@ -4,6 +4,7 @@ import { refresh } from "next/cache";
 import { z } from "zod";
 import { isPlatformAdmin, newSignupCode } from "@/lib/admin";
 import { getCurrentUser } from "@/lib/auth";
+import { endOfZonedDay } from "@/lib/i18n/timezone";
 import { appOrigin } from "@/lib/origin";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -106,9 +107,11 @@ export async function setWorkspaceAccessAction(organizationId: string, access: "
   }
   let until: string | null = null;
   if (access === "trialing") {
-    const d = trialEndsAt ? new Date(`${trialEndsAt}T23:59:59`) : null;
-    if (!d || Number.isNaN(d.getTime()) || d.getTime() < Date.now()) return { ok: false, error: "Adj meg egy jövőbeli dátumot." };
-    until = d.toISOString();
+    // The trial lasts the whole chosen day in Budapest, not until the server's local midnight.
+    // Its last second, so the date shown ("…-ig") stays the chosen day.
+    const end = trialEndsAt ? endOfZonedDay(trialEndsAt) : null;
+    if (!end || Date.parse(end) - 1000 < Date.now()) return { ok: false, error: "Adj meg egy jövőbeli dátumot." };
+    until = new Date(Date.parse(end) - 1000).toISOString();
   }
   const { error } = await admin.from("organizations").update({ billing_status: access, trial_ends_at: until }).eq("id", organizationId);
   if (error) return { ok: false, error: "A mentés nem sikerült." };

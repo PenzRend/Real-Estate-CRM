@@ -31,6 +31,10 @@ gives a zip already set to that CRM's address. Unzip it, then:
 - It reads a page only when you click it, or when the CRM opens one of your
   listings for import (address ending in `#crm-import`, ingatlan.com only).
   It never runs in the background, on a schedule, or on other pages.
+- The `#crm-import` hand-off runs by itself only right after your click on
+  the CRM's import screen (one use, for the tab that click opened, within
+  30 seconds). If any other page opens such an address, the extension only
+  asks on the listing ("Igen, küldés") and does nothing without your click.
 - It reads what your browser shows: the page text, the page's structured data
   and links to listing pages. It doesn't depend on the portal's exact markup.
 - Data goes to the CRM in the address fragment (`#import=…`), which browsers

@@ -36,16 +36,18 @@ export function DealForm({
   const [seller, setSeller] = useState(chosen?.ownerId ?? "");
   // After a failed submit the form remounts with what was typed (React clears it otherwise).
   const v = (name: string, fallback = "") => state.values?.[name] ?? fallback;
+  const fe = state.fieldErrors ?? {};
 
   return (
     <Card className="p-5 sm:p-6">
       <form action={action} key={JSON.stringify(state.values ?? null)} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="flex flex-col gap-1.5 sm:col-span-2">
-          <Field label="Ingatlan" htmlFor="deal-property">
+          <Field label="Ingatlan" htmlFor="deal-property" error={fe.propertyId}>
             <Select
               id="deal-property"
               name="propertyId"
               required
+              aria-invalid={fe.propertyId ? true : undefined}
               value={property}
               onChange={(e) => {
                 setProperty(e.target.value);
@@ -76,8 +78,8 @@ export function DealForm({
             ))}
           </Select>
         </Field>
-        <Field label="Eladó" htmlFor="deal-seller" hint={chosen?.ownerId ? "Az ingatlan tulajdonosa." : undefined}>
-          <Select id="deal-seller" name="sellerClientId" value={seller} onChange={(e) => setSeller(e.target.value)}>
+        <Field label="Eladó" htmlFor="deal-seller" hint={chosen?.ownerId ? "Az ingatlan tulajdonosa." : undefined} error={fe.sellerClientId}>
+          <Select id="deal-seller" name="sellerClientId" value={seller} onChange={(e) => setSeller(e.target.value)} aria-invalid={fe.sellerClientId ? true : undefined}>
             <option value="">Még nincs megadva</option>
             {clients.map((c) => (
               <option key={c.id} value={c.id}>
@@ -86,17 +88,17 @@ export function DealForm({
             ))}
           </Select>
         </Field>
-        <Field label="Vevő ajánlata" htmlFor="deal-offer" hint={chosen?.price != null ? `Irányár: ${formatPrice(chosen.price, chosen.currency)}` : "Pl. 79 000 000 vagy 79M"}>
-          <Input id="deal-offer" name="offer" inputMode="decimal" placeholder="79M" defaultValue={v("offer")} />
+        <Field label="Vevő ajánlata" htmlFor="deal-offer" hint={chosen?.price != null ? `Irányár: ${formatPrice(chosen.price, chosen.currency)}` : "Pl. 79 000 000 vagy 79M"} error={fe.offer}>
+          <Input id="deal-offer" name="offer" inputMode="decimal" placeholder="79M" defaultValue={v("offer")} aria-invalid={fe.offer ? true : undefined} />
         </Field>
-        <Field label="Megállapodott vételár" htmlFor="deal-price" hint="Ha már megegyeztek; később is megadhatod.">
-          <Input id="deal-price" name="agreedPrice" inputMode="decimal" defaultValue={v("agreedPrice")} />
+        <Field label="Megállapodott vételár" htmlFor="deal-price" hint="Ha már megegyeztek; később is megadhatod." error={fe.agreedPrice}>
+          <Input id="deal-price" name="agreedPrice" inputMode="decimal" defaultValue={v("agreedPrice")} aria-invalid={fe.agreedPrice ? true : undefined} />
         </Field>
-        <Field label="Jutalék (%)" htmlFor="deal-percent" hint="A megállapodott vételárból számoljuk.">
-          <Input id="deal-percent" name="commissionPercent" inputMode="decimal" defaultValue={v("commissionPercent", defaultPercent)} />
+        <Field label="Jutalék (%)" htmlFor="deal-percent" hint="A megállapodott vételárból számoljuk." error={fe.commissionPercent}>
+          <Input id="deal-percent" name="commissionPercent" inputMode="decimal" defaultValue={v("commissionPercent", defaultPercent)} aria-invalid={fe.commissionPercent ? true : undefined} />
         </Field>
-        <Field label="Vagy fix jutalék" htmlFor="deal-fixed" hint="Ha meg van adva, ezt használjuk.">
-          <Input id="deal-fixed" name="commissionAmount" inputMode="decimal" defaultValue={v("commissionAmount")} />
+        <Field label="Vagy fix jutalék" htmlFor="deal-fixed" hint="Ha meg van adva, ezt használjuk." error={fe.commissionAmount}>
+          <Input id="deal-fixed" name="commissionAmount" inputMode="decimal" defaultValue={v("commissionAmount")} aria-invalid={fe.commissionAmount ? true : undefined} />
         </Field>
         <input type="hidden" name="currency" value={chosen?.currency ?? "HUF"} />
         <input type="hidden" name="offerBy" value="buyer" />

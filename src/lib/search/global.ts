@@ -23,13 +23,15 @@ export async function globalSearch(user: CurrentUser, raw: string): Promise<Sear
 
   const [clients, phoneClients, properties, emails, tasks] = await Promise.all([
     supabase.from("clients").select("id, full_name, email, phone").eq("organization_id", org).is("archived_at", null).ilike("search_text", like).limit(PER_GROUP),
-    phone.length >= 5 ? supabase.from("clients").select("id, full_name, email, phone").eq("organization_id", org).is("archived_at", null).not("phone", "is", null).limit(2000) : Promise.resolve({ data: [] as { id: string; full_name: string; email: string | null; phone: string | null }[] }),
+    phone.length >= 5
+      ? supabase.from("clients").select("id, full_name, email, phone").eq("organization_id", org).is("archived_at", null).ilike("phone_digits", `%${phone}%`).limit(PER_GROUP)
+      : Promise.resolve({ data: [] as { id: string; full_name: string; email: string | null; phone: string | null }[] }),
     supabase.from("properties").select("id, title, city, district, reference_number, status").eq("organization_id", org).is("archived_at", null).ilike("search_text", like).limit(PER_GROUP),
     supabase.from("emails").select("id, subject, from_name, from_email, status").eq("user_id", user.id).or(`subject.ilike.*${plain}*,from_name.ilike.*${plain}*,from_email.ilike.*${plain}*`).order("received_at", { ascending: false }).limit(PER_GROUP),
     supabase.from("tasks").select("id, title, client_id, due_at").eq("organization_id", org).in("status", ["todo", "in_progress"]).ilike("title", `%${plain}%`).limit(PER_GROUP),
   ]);
 
-  const clientRows = [...(clients.data ?? []), ...(phoneClients.data ?? []).filter((c) => digits(c.phone ?? "").includes(phone))];
+  const clientRows = [...(clients.data ?? []), ...(phoneClients.data ?? [])];
   const seen = new Set<string>();
   const clientHits = clientRows.filter((c) => !seen.has(c.id) && seen.add(c.id)).slice(0, PER_GROUP);
 

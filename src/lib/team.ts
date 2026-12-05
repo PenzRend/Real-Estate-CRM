@@ -88,6 +88,7 @@ const acceptErrors: Record<string, string> = {
   invite_not_found: "Ez a meghívó nem létezik. Kérj új linket attól, aki meghívott.",
   invite_closed: "Ez a meghívó lejárt vagy visszavonták. Kérj új linket attól, aki meghívott.",
   invite_used: "Ezt a meghívót már valaki felhasználta. Kérj új linket attól, aki meghívott.",
+  invite_email_unconfirmed: "Előbb erősítsd meg az e-mail-címedet a neked küldött levél linkjével, aztán nyisd meg újra a meghívót.",
   invite_wrong_email: "Ez a meghívó egy másik e-mail-címre szól. Jelentkezz be azzal a címmel, amelyre a meghívót kaptad.",
 };
 

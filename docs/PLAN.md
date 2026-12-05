@@ -24,7 +24,7 @@ Browser ──► Next.js (Vercel)
             Supabase: Postgres + Auth + RLS   (anon key + user JWT only)
 ```
 
-- **One data path.** All app queries run as the signed-in user through `@supabase/ssr`, so Row Level Security is the authorization boundary, not UI code. The service-role key is never used by the app at runtime; only test setup and admin scripts may use it, never in the browser.
+- **One data path.** All app queries run as the signed-in user through `@supabase/ssr`, so Row Level Security is the authorization boundary, not UI code. The service-role key (`src/lib/supabase/admin.ts`) is used on the server only, and only for: background jobs in `/api/cron` (each job filters by organization itself), the platform admin area (gated by `ADMIN_EMAILS` in every action), billing, sign-up email changes, and signing the exact files a public token page's function already returned. Never with ids or paths taken straight from a request, never in the browser.
 - **Folders:** `src/app` (routes), `src/components` (UI), `src/lib/db` (queries per entity, typed), `src/lib/validation` (zod schemas shared by forms and actions), `src/lib/ai` (provider + prompts), `src/lib/i18n` (Hungarian strings and formatters).
 - **No component library dependency up front.** shadcn/ui copies components into the repo; add it when the first forms are built, only the components actually used.
 - **Formatting:** `Intl.NumberFormat('hu-HU')` → `80 000 000 Ft`; dates via `Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest' })`. Timestamps stored as `timestamptz` (UTC).
@@ -145,7 +145,7 @@ Put these in `.env.local` yourself (never paste secrets into chat). `.env.exampl
 |---|---|---|
 | `NEXT_PUBLIC_SUPABASE_URL` | browser + server | no |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (anon key) | browser + server | no (RLS protects data) |
-| `SUPABASE_SERVICE_ROLE_KEY` | **tests/scripts only**, never imported by app code | **yes** |
+| `SUPABASE_SERVICE_ROLE_KEY` | server only, for the uses listed in §2 | **yes** |
 | `AI_BASE_URL` | server | no |
 | `AI_API_KEY` | server | **yes** |
 | `AI_MODEL` | server | no |

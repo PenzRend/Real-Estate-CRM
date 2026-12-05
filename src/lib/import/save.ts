@@ -1,6 +1,7 @@
 import "server-only";
 import type { CurrentUser } from "@/lib/auth";
 import { toE164 } from "@/lib/contact";
+import { fetchAll } from "@/lib/db/fetch-all";
 import { createClient } from "@/lib/supabase/server";
 import type { ClientDraft } from "./clients";
 
@@ -26,9 +27,12 @@ const key = (s: string) =>
 export async function importClients(user: CurrentUser, drafts: ClientDraft[]): Promise<ImportResult> {
   const supabase = await createClient();
   const org = user.organization.id;
-  const { data: existing } = await supabase.from("clients").select("phone, email").eq("organization_id", org).limit(20_000);
-  const phones = new Set((existing ?? []).map((c) => toE164(c.phone)).filter(Boolean) as string[]);
-  const emails = new Set((existing ?? []).map((c) => (c.email ?? "").toLowerCase()).filter(Boolean));
+  // Stored phones aren't all E.164, so they can't be matched with .in(): page through them all.
+  const existing = await fetchAll<{ phone: string | null; email: string | null }>((from, to) =>
+    supabase.from("clients").select("phone, email").eq("organization_id", org).order("id").range(from, to),
+  );
+  const phones = new Set(existing.map((c) => toE164(c.phone)).filter(Boolean) as string[]);
+  const emails = new Set(existing.map((c) => (c.email ?? "").toLowerCase()).filter(Boolean));
   const names = new Set<string>();
 
   const fresh: ClientDraft[] = [];

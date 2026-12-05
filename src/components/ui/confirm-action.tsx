@@ -3,6 +3,7 @@
 import { useId, useRef, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
 import { Button } from "@/components/ui/button";
+import { failedToast } from "@/components/ui/toaster";
 
 function SubmitButton({ label, variant }: { label: string; variant: "primary" | "danger" }) {
   const { pending } = useFormStatus();
@@ -23,7 +24,8 @@ export function ConfirmAction({
   tone = "primary",
   size = "md",
 }: {
-  action: () => Promise<void>;
+  /** May return a result: a refusal closes the dialog and says why. */
+  action: () => Promise<void | { ok: boolean; error?: string }>;
   trigger: ReactNode;
   title: string;
   description: string;
@@ -47,7 +49,15 @@ export function ConfirmAction({
           {title}
         </h2>
         <p className="mt-2 text-sm text-muted">{description}</p>
-        <form action={action} className="mt-6 flex justify-end gap-2">
+        <form
+          action={async () => {
+            const r = await action();
+            if (r && !r.ok) {
+              dialog.current?.close();
+              failedToast(r);
+            }
+          }}
+          className="mt-6 flex justify-end gap-2">
           <Button variant="ghost" onClick={() => dialog.current?.close()}>
             Mégse
           </Button>

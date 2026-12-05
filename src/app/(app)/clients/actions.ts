@@ -9,7 +9,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { removeCalendarEvents, upcomingCalendarEvents } from "@/lib/viewings/data";
 import { parseClientForm, type ClientFieldErrors } from "@/lib/validation/client";
-import { zonedLocalToUtc } from "@/lib/i18n/timezone";
+import { budapestToday, zonedLocalToUtc } from "@/lib/i18n/timezone";
 import { z } from "zod";
 
 export type ClientFormState = {
@@ -123,7 +123,7 @@ export async function eraseClientAction(id: string, confirmName: string): Promis
   if (confirmName.trim().toLowerCase() !== client.full_name.trim().toLowerCase()) return { ok: false, error: "A beírt név nem egyezik az ügyfél nevével." };
   // The AML act (Pmt.) requires keeping an identified client's data for 8 years.
   const keepUntil = await retentionFor(user, id);
-  if (keepUntil && keepUntil > new Date().toISOString().slice(0, 10)) {
+  if (keepUntil && keepUntil > budapestToday()) {
     return { ok: false, error: `Az ügyfelet a pénzmosás elleni törvény szerint ${keepUntil.replace(/-/g, ". ")}.-ig meg kell őrizni (azonosítás vagy ügylet miatt), ezért most nem törölhető véglegesen.` };
   }
 

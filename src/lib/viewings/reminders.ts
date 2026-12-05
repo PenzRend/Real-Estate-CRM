@@ -4,6 +4,7 @@ import { utcToZonedLocal, zonedLocalToUtc } from "@/lib/i18n/timezone";
 import { sendNewEmail } from "@/lib/mail/send";
 import { appOrigin } from "@/lib/origin";
 import { hashSecretToken, newSecretToken } from "@/lib/secret-token";
+import { fetchAll } from "@/lib/db/fetch-all";
 import { db } from "@/lib/supabase/db";
 import { reminderEmail } from "./reminder";
 
@@ -63,16 +64,23 @@ export async function sendViewingReminder(user: CurrentUser, viewingId: string, 
 export async function dueReminders(now: Date): Promise<{ viewingId: string; organizationId: string; agentId: string }[]> {
   const supabase = await db();
   const tomorrow = addDays(utcToZonedLocal(now.toISOString()).slice(0, 10), 1);
-  const { data } = await supabase
-    .from("viewings")
-    .select("id, organization_id, created_by, client_id")
-    .eq("status", "scheduled")
-    .eq("client_reminders", true)
-    .is("reminder_sent_at", null)
-    .gte("starts_at", zonedLocalToUtc(`${tomorrow}T00:00`)!)
-    .lt("starts_at", zonedLocalToUtc(`${addDays(tomorrow, 1)}T00:00`)!)
-    .limit(2000);
-  return (data ?? []).flatMap((v) => (v.created_by ? [{ viewingId: v.id as string, organizationId: v.organization_id as string, agentId: v.created_by as string }] : []));
+  // Every workspace's viewings: paged, as one response stops at 1000 rows.
+  const data = await fetchAll<{ id: string; organization_id: string; created_by: string | null }>((from, to) =>
+    supabase
+      .from("viewings")
+      .select("id, organization_id, created_by, client_id")
+      .eq("status", "scheduled")
+      .eq("client_reminders", true)
+      .is("reminder_sent_at", null)
+      .gte("starts_at", zonedLocalToUtc(`${tomorrow}T00:00`)!)
+      .lt("starts_at", zonedLocalToUtc(`${addDays(tomorrow, 1)}T00:00`)!)
+      .order("id")
+      .range(from, to),
+  ).catch((e: Error) => {
+    console.error("dueReminders failed", e.message);
+    return [];
+  });
+  return data.flatMap((v) => (v.created_by ? [{ viewingId: v.id as string, organizationId: v.organization_id as string, agentId: v.created_by as string }] : []));
 }
 
 export async function setClientReminders(user: CurrentUser, viewingId: string, on: boolean) {

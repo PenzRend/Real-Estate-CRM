@@ -88,11 +88,13 @@ export type PropertyListFilters = {
   garden?: boolean;
   parking?: boolean;
   archived?: boolean;
+  /** 1-based page of LIST_LIMIT rows. */
+  page?: number;
 };
 
 export const LIST_LIMIT = 100;
 
-export async function listProperties(user: CurrentUser, f: PropertyListFilters) {
+export async function listProperties(user: CurrentUser, f: PropertyListFilters): Promise<{ properties: PropertyListEntry[]; total: number; page: number }> {
   const supabase = await createClient();
   let query = supabase
     .from("properties")
@@ -120,9 +122,16 @@ export async function listProperties(user: CurrentUser, f: PropertyListFilters) 
   if (f.garden) query = query.eq("has_garden", true);
   if (f.parking) query = query.eq("has_parking", true);
 
-  const { data, count, error } = await query.order("created_at", { ascending: false }).limit(LIST_LIMIT);
+  // id breaks ties, so pages don't overlap.
+  const page = Math.max(1, f.page ?? 1);
+  const { data, count, error } = await query
+    .order("created_at", { ascending: false })
+    .order("id")
+    .range((page - 1) * LIST_LIMIT, page * LIST_LIMIT - 1);
+  // A page past the end (the list shrank since the link was made): show the first.
+  if (error?.code === "PGRST103" && page > 1) return listProperties(user, { ...f, page: 1 });
   if (error) throw new Error(`Failed to list properties: ${error.message}`);
-  return { properties: (data as ListRow[]).map(toListItem), total: count ?? 0 };
+  return { properties: (data as ListRow[]).map(toListItem), total: count ?? 0, page };
 }
 
 export async function countArchivedProperties(user: CurrentUser) {

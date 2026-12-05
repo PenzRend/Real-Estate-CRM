@@ -58,4 +58,26 @@ describe("parsePropertyForm", () => {
       expect(r.errors.owner_client_id).toBe("Válassz a listából.");
     }
   });
+
+  it("rejects impossible values: 0 m², floor 99, built in 3025, energy class ZZZ", () => {
+    const r = parsePropertyForm(form({ ...base, area_sqm: "0", floor: "99", extra_year_built: "3025", energy_rating: "ZZZ" }));
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.errors.area_sqm).toBe("Nullánál nagyobb számot adj meg.");
+      expect(r.errors.floor).toBeDefined();
+      expect(r.errors.extra_year_built).toBeDefined();
+      expect(r.errors.energy_rating).toBeDefined();
+    }
+  });
+
+  it("accepts real floors and energy classes, and 'nincs megadva' as empty", () => {
+    for (const [floor, energy] of [["földszint", "aa++"], ["3. emelet", "BB"], ["-1", "nincs megadva"], ["félemelet", "C"]]) {
+      const r = parsePropertyForm(form({ ...base, floor, energy_rating: energy, extra_year_built: "1905" }));
+      expect(r.ok).toBe(true);
+      if (r.ok) {
+        expect(r.data.energy_rating).toBe(energy === "nincs megadva" ? null : energy.toUpperCase());
+        expect(r.extras.year_built).toBe(1905);
+      }
+    }
+  });
 });

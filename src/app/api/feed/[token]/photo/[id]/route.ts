@@ -10,5 +10,7 @@ export async function GET(_: Request, { params }: RouteContext<"/api/feed/[token
   if (!SECRET_TOKEN.test(token) || !UUID.test(id)) return new NextResponse("Not found", { status: 404 });
   const file = await listingFeedPhoto(token, id).catch(() => null);
   if (!file) return new NextResponse("Not found", { status: 404 });
-  return new NextResponse(file, { headers: { "Content-Type": file.type || "image/jpeg", "Cache-Control": "public, max-age=86400" } });
+  // Private and short: the URL carries the feed token, so no shared cache (CDN,
+  // proxy) should keep serving it after the feed is switched off or renewed.
+  return new NextResponse(file, { headers: { "Content-Type": file.type || "image/jpeg", "Cache-Control": "private, max-age=300" } });
 }

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { zonedLocalToUtc } from "@/lib/i18n/timezone";
 import { clientStatusLabels, clientTypeLabels, propertyTypeLabels } from "@/lib/i18n/labels";
-import { fieldErrors, keys, optionalNumber, optionalText } from "./common";
+import { fieldErrors, keys, optionalNumber, optionalText, rangeErrors } from "./common";
 
 export { parseHungarianNumber } from "./common";
 
@@ -76,5 +76,8 @@ export function parseClientForm(formData: FormData) {
   });
   if (result.success) return { ok: true as const, data: result.data };
 
-  return { ok: false as const, errors: fieldErrors<keyof ClientInput>(result.error.issues) as ClientFieldErrors };
+  const errors = fieldErrors<keyof ClientInput>(result.error.issues) as ClientFieldErrors;
+  // All errors on the first save, the min/max ones included.
+  rangeErrors<keyof ClientInput>(raw, [["budget_min", "budget_max"], ["min_area_sqm", "max_area_sqm"]], errors);
+  return { ok: false as const, errors };
 }

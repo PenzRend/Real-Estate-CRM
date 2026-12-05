@@ -31,6 +31,7 @@ export type EmailTemplate = {
   mode: "auto" | "approve";
   active: boolean;
   canEdit: boolean;
+  createdBy: string | null;
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -55,6 +56,7 @@ export async function listEmailTemplates(user: CurrentUser): Promise<EmailTempla
     mode: t.mode === "auto" ? "auto" : "approve",
     active: t.active,
     canEdit: manager || t.created_by === user.id,
+    createdBy: (t.created_by as string | null) ?? null,
   }));
 }
 

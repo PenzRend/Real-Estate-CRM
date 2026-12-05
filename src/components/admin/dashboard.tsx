@@ -404,6 +404,7 @@ const mailboxStatus: Record<string, { label: string; tone: "success" | "warning"
 const outboxLabels: Record<string, string> = {
   awaiting_approval: "Jóváhagyásra vár",
   queued: "Sorban",
+  sending: "Küldés alatt",
   sent: "Elküldve",
   failed: "Sikertelen",
   cancelled: "Visszavonva",

@@ -61,19 +61,24 @@ export async function previewEmailAction(subject: string, body: string, clientId
 
 export async function approveOutboxAction(id: string, edits?: { subject?: string; body?: string }) {
   const user = await getCurrentUser();
-  await updateOutbox(user, String(id), { subject: edits?.subject, body: edits?.body, status: "queued" });
+  const r = await updateOutbox(user, String(id), { subject: edits?.subject, body: edits?.body, status: "queued" });
   refresh();
+  return r;
 }
 
 export async function cancelOutboxAction(id: string) {
   const user = await getCurrentUser();
-  await updateOutbox(user, String(id), { status: "cancelled" });
+  const r = await updateOutbox(user, String(id), { status: "cancelled" });
   refresh();
+  return r;
 }
 
 export async function sendOutboxNowAction(id: string, edits?: { subject?: string; body?: string }) {
   const user = await getCurrentUser();
-  if (edits) await updateOutbox(user, String(id), { subject: edits.subject, body: edits.body });
+  if (edits) {
+    const saved = await updateOutbox(user, String(id), { subject: edits.subject, body: edits.body });
+    if (!saved.ok) return saved;
+  }
   const r = await sendOutboxItem(user, String(id));
   refresh();
   return r;

@@ -10,6 +10,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { listDeals, type DealView } from "@/lib/deals/data";
 import { DEAL_STAGES, stageHints, stageLabels } from "@/lib/deals/logic";
 import { formatPrice } from "@/lib/i18n/format";
+import { budapestToday } from "@/lib/i18n/timezone";
 
 export const metadata: Metadata = { title: "Ügyletek" };
 
@@ -19,7 +20,7 @@ async function Deals({ searchParams }: Pick<PageProps<"/deals">, "searchParams">
   const view: DealView = params.view === "won" || params.view === "lost" ? params.view : "open";
   const user = await getCurrentUser();
   const deals = await listDeals(user, view);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = budapestToday();
 
   if (view !== "open") {
     return deals.length ? (

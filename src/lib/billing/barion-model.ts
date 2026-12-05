@@ -165,6 +165,19 @@ export function cardOf(state: PaymentState): { mask: string | null; validThru: s
 export const errorLine = (errors: BarionError[] | undefined) =>
   (errors ?? []).map((e) => [e.ErrorCode, e.Title, e.Description].filter(Boolean).join(": ")).join("; ").slice(0, 500);
 
+/** A renewal charge that started but never got a PaymentId (the job died mid-way) is given up after this. */
+export const ORPHAN_ATTEMPT_MS = 24 * 3_600_000;
+
+/**
+ * What the daily job does with a renewal still pending from an earlier run
+ * (3-D Secure asked, Barion still working, or a crash): ask Barion again when
+ * it knows the payment, give up an orphan after a day, else wait.
+ */
+export function pendingRenewalAction(a: { paymentId: string | null; createdAt: string }, now: Date): "check" | "fail" | "wait" {
+  if (a.paymentId) return "check";
+  return now.getTime() - Date.parse(a.createdAt) >= ORPHAN_ATTEMPT_MS ? "fail" : "wait";
+}
+
 export const MAX_RENEWAL_TRIES = 4;
 const RETRY_GAP_MS = 20 * 3_600_000;
 

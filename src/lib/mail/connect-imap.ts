@@ -105,7 +105,8 @@ export async function connectImapMailbox(user: CurrentUser, form: FormData): Pro
       can_send: true,
       can_calendar: false,
     },
-    { onConflict: "user_id,provider,email_address" },
+    // Scoped to the workspace: a mailbox connected in another workspace is a conflict, never moved here.
+    { onConflict: "organization_id,user_id,provider,email_address" },
   );
   if (error) {
     console.error("imap mailbox save failed", error.code);

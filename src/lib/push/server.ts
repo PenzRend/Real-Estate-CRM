@@ -2,6 +2,7 @@ import "server-only";
 import webpush from "web-push";
 import type { CurrentUser } from "@/lib/auth";
 import { db } from "@/lib/supabase/db";
+import { isPushEndpoint } from "./endpoint";
 
 // Web push: Flavio's notifications on the agent's phone or computer, even
 // when Flavio isn't open. Each device subscribes once (Settings →
@@ -23,10 +24,11 @@ export function pushConfig() {
   return { publicKey, privateKey, subject: process.env.VAPID_SUBJECT || "mailto:info@flavio.hu" };
 }
 
-const SUBSCRIPTION = /^https:\/\/[^\s]+$/;
+/** A push service that answers slower than this is skipped, so one dead endpoint never stalls a cron run. */
+const SEND_TIMEOUT_MS = 8_000;
 
 export async function saveSubscription(user: CurrentUser, s: { endpoint: string; p256dh: string; auth: string; device: string | null }) {
-  if (!SUBSCRIPTION.test(s.endpoint) || s.endpoint.length > 2000 || !s.p256dh || s.p256dh.length > 200 || !s.auth || s.auth.length > 100) {
+  if (!isPushEndpoint(s.endpoint) || s.endpoint.length > 2000 || !s.p256dh || s.p256dh.length > 200 || !s.auth || s.auth.length > 100) {
     return { ok: false as const, error: "Érvénytelen eszköz." };
   }
   const supabase = await db();
@@ -57,8 +59,20 @@ export async function pushToUser(userId: string, message: PushMessage): Promise<
   let sent = 0;
   await Promise.all(
     devices.map(async (d) => {
+      // Saved before the check existed, or tampered with: the server never posts to an unknown host.
+      if (!isPushEndpoint(d.endpoint)) {
+        console.error("push endpoint host not allowed", d.id);
+        return;
+      }
       try {
-        await webpush.sendNotification({ endpoint: d.endpoint, keys: { p256dh: d.p256dh, auth: d.auth } }, payload, { TTL: 6 * 3600, urgency: "high" });
+        // `timeout` is web-push's socket idle timeout; the race also bounds an endpoint that answers byte by byte.
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([
+          webpush.sendNotification({ endpoint: d.endpoint, keys: { p256dh: d.p256dh, auth: d.auth } }, payload, { TTL: 6 * 3600, urgency: "high", timeout: SEND_TIMEOUT_MS }),
+          new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error("push timeout")), SEND_TIMEOUT_MS + 2_000);
+          }),
+        ]).finally(() => clearTimeout(timer));
         sent++;
         await supabase.from("push_subscriptions").update({ last_used_at: new Date().toISOString() }).eq("id", d.id);
       } catch (error) {

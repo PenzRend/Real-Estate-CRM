@@ -1,7 +1,8 @@
 import "server-only";
 import { sendMessage } from "@/lib/chat/data";
+import { deleteOutcome, type ActionResult } from "@/lib/action-failed";
 import type { CurrentUser } from "@/lib/auth";
-import { zonedLocalToUtc } from "@/lib/i18n/timezone";
+import { budapestToday, zonedLocalToUtc } from "@/lib/i18n/timezone";
 import { createClient } from "@/lib/supabase/server";
 import { commission, commissionMonth, DEAL_STAGES, milestoneTasks, nextDeadline, propertyStatusFor, stageLabels, type DealStage, type DealStatus, type PartyRole } from "./logic";
 
@@ -300,7 +301,7 @@ export async function moveDeal(user: CurrentUser, id: string, stage: DealStage):
       status: closing ? "won" : "open",
       closed_at: closing ? now.toISOString() : null,
       lost_reason: null,
-      ...(closing && !before.commission_paid_on ? { commission_paid_on: now.toISOString().slice(0, 10) } : {}),
+      ...(closing && !before.commission_paid_on ? { commission_paid_on: budapestToday(now) } : {}),
     })
     .eq("id", id)
     .eq("organization_id", user.organization.id);
@@ -373,10 +374,10 @@ export async function answerOffer(user: CurrentUser, offerId: string, answer: "a
   return { ok: true, id: offer.deal_id };
 }
 
-export async function deleteOffer(user: CurrentUser, offerId: string) {
-  if (!isUuid(offerId)) return;
+export async function deleteOffer(user: CurrentUser, offerId: string): Promise<ActionResult> {
+  if (!isUuid(offerId)) return { ok: false, error: "Ismeretlen ajánlat." };
   const supabase = await createClient();
-  await supabase.from("deal_offers").delete().eq("id", offerId).eq("organization_id", user.organization.id);
+  return deleteOutcome(await supabase.from("deal_offers").delete().eq("id", offerId).eq("organization_id", user.organization.id).select("id"), "offer");
 }
 
 export async function addParty(user: CurrentUser, dealId: string, p: { role: PartyRole; name: string; phone: string | null; email: string | null; note: string | null }): Promise<DealResult> {
@@ -387,10 +388,10 @@ export async function addParty(user: CurrentUser, dealId: string, p: { role: Par
   return { ok: true, id: dealId };
 }
 
-export async function deleteParty(user: CurrentUser, partyId: string) {
-  if (!isUuid(partyId)) return;
+export async function deleteParty(user: CurrentUser, partyId: string): Promise<ActionResult> {
+  if (!isUuid(partyId)) return { ok: false, error: "Ismeretlen szereplő." };
   const supabase = await createClient();
-  await supabase.from("deal_parties").delete().eq("id", partyId).eq("organization_id", user.organization.id);
+  return deleteOutcome(await supabase.from("deal_parties").delete().eq("id", partyId).eq("organization_id", user.organization.id).select("id"), "party");
 }
 
 // ---------------------------------------------------------------------------
@@ -410,7 +411,8 @@ export type DealSummary = {
 
 export async function dealSummary(user: CurrentUser, now: Date): Promise<DealSummary> {
   const supabase = await createClient();
-  const month = now.toISOString().slice(0, 7);
+  const today = budapestToday(now);
+  const month = today.slice(0, 7);
   const { data } = await supabase
     .from("deals")
     .select(COLUMNS)
@@ -419,8 +421,7 @@ export async function dealSummary(user: CurrentUser, now: Date): Promise<DealSum
     .limit(500);
   const deals = await hydrate(user, (data ?? []) as Row[]);
   const open = deals.filter((d) => d.status === "open");
-  const soon = new Date(now.getTime() + 14 * 86_400_000).toISOString().slice(0, 10);
-  const today = now.toISOString().slice(0, 10);
+  const soon = new Date(Date.parse(`${today}T12:00:00Z`) + 14 * 86_400_000).toISOString().slice(0, 10);
   return {
     openCount: open.length,
     pipelineCommission: open.reduce((s, d) => s + (d.commissionValue ?? 0), 0),

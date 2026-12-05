@@ -17,6 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { celebrate } from "@/components/ui/celebrate";
 import { Field, Input, Select } from "@/components/ui/form";
+import { failedToast } from "@/components/ui/toaster";
 import { actionFailed } from "@/lib/action-failed";
 import { cn } from "@/lib/cn";
 import type { DealOffer, DealParty } from "@/lib/deals/data";
@@ -173,7 +174,7 @@ export function OffersList({ dealId, offers, currency, open }: { dealId: string;
                   </Button>
                 </div>
               )}
-              <Button size="xs" variant="ghost" aria-label="Ajánlat törlése" disabled={busy} onClick={() => start(() => deleteOfferAction(o.id))}>
+              <Button size="xs" variant="ghost" aria-label="Ajánlat törlése" disabled={busy} onClick={() => start(() => deleteOfferAction(o.id).catch(actionFailed).then(failedToast))}>
                 <Trash2 />
               </Button>
             </li>
@@ -244,7 +245,7 @@ export function PartiesList({ dealId, parties }: { dealId: string; parties: Deal
                   <Mail className="size-4" />
                 </a>
               )}
-              <button type="button" disabled={busy} onClick={() => start(() => deletePartyAction(p.id))} className="grid size-8 place-items-center rounded-full text-subtle hover:bg-surface hover:text-danger" aria-label={`${p.name} eltávolítása`}>
+              <button type="button" disabled={busy} onClick={() => start(() => deletePartyAction(p.id).catch(actionFailed).then(failedToast))} className="grid size-8 place-items-center rounded-full text-subtle hover:bg-surface hover:text-danger" aria-label={`${p.name} eltávolítása`}>
                 <Trash2 className="size-4" />
               </button>
             </li>

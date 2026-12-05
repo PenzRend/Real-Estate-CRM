@@ -1,4 +1,5 @@
 import "server-only";
+import { deleteOutcome, type ActionResult } from "@/lib/action-failed";
 import type { CurrentUser } from "@/lib/auth";
 import { sendNewEmail } from "@/lib/mail/send";
 import { db } from "@/lib/supabase/db";
@@ -50,7 +51,8 @@ export async function addDocument(user: CurrentUser, propertyId: string, d: { ki
     size_bytes: Math.max(0, Math.round(d.size)),
   });
   if (error) {
-    await supabase.storage.from(DOCUMENTS_BUCKET).remove([d.path]);
+    // 23505: the path is already another document's file, so it isn't ours to clean up.
+    if (error.code !== "23505") await supabase.storage.from(DOCUMENTS_BUCKET).remove([d.path]);
     console.error("document save failed", error.code);
     return { ok: false as const, error: "A fájlt nem sikerült menteni." };
   }
@@ -59,13 +61,18 @@ export async function addDocument(user: CurrentUser, propertyId: string, d: { ki
   return { ok: true as const };
 }
 
-export async function deleteDocument(user: CurrentUser, id: string) {
-  if (!UUID.test(id)) return;
+export async function deleteDocument(user: CurrentUser, id: string): Promise<ActionResult> {
+  if (!UUID.test(id)) return { ok: false, error: "Ismeretlen dokumentum." };
   const supabase = await db();
-  const { data } = await supabase.from("property_documents").select("storage_path").eq("id", id).eq("organization_id", user.organization.id).maybeSingle();
-  if (!data) return;
-  if (data.storage_path) await supabase.storage.from(DOCUMENTS_BUCKET).remove([data.storage_path]);
-  await supabase.from("property_documents").delete().eq("id", id).eq("organization_id", user.organization.id);
+  // The row first: if the rules refuse it, the file stays with it.
+  const r = await supabase.from("property_documents").delete().eq("id", id).eq("organization_id", user.organization.id).select("id, storage_path");
+  const outcome = deleteOutcome(r, "document");
+  const path = r.data?.[0]?.storage_path;
+  if (outcome.ok && path) {
+    const { error } = await supabase.storage.from(DOCUMENTS_BUCKET).remove([path]);
+    if (error) console.error("document file remove failed", error.message);
+  }
+  return outcome;
 }
 
 /** "Nem szükséges" (or back to missing) for one kind. */

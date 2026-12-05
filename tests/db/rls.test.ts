@@ -56,6 +56,12 @@ beforeAll(async () => {
     alter table storage.objects enable row level security;
     grant usage on schema auth, public, extensions to authenticated;
     grant execute on function auth.uid() to authenticated;
+    -- Supabase's default grants: everything new in public goes to these
+    -- roles directly, so a migration that forgets to revoke is caught here.
+    grant usage on schema public to anon, authenticated, service_role;
+    alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+    alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
+    alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
   `);
   for (const file of readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith(".sql")).sort()) {
     await db.exec(readFileSync(join(MIGRATIONS_DIR, file), "utf8"));
@@ -275,7 +281,6 @@ describe("workflow", () => {
     expect((await rowsAs(USER_A, `select view_count from property_shares where token = '${token}'`))[0].view_count).toBe(1);
     await rowsAs(USER_A, `update property_shares set revoked_at = now() where token = '${token}' returning id`);
     expect((await anon(`select public.shared_listing('${token}') as page`))[0].page).toBeNull();
-    expect((await anon(`select public.shared_media_visible('${orgA}/${prop.id}/x.jpg') as ok`))[0].ok).toBe(false);
   });
 
   it("viewings stay in their workspace, and feedback is required to close one", async () => {
@@ -293,8 +298,9 @@ describe("workflow", () => {
     // Completed means feedback was given.
     expect((await asUser(USER_A, `update viewings set status = 'completed' where id = '${v.id}'`)).ok).toBe(false);
     expect((await asUser(USER_A, `update viewings set status = 'completed', interest = 'high', feedback_at = now() where id = '${v.id}'`)).ok).toBe(true);
-    // No deleting: cancelled viewings stay on record.
-    expect((await asUser(USER_A, `delete from viewings where id = '${v.id}'`)).ok).toBe(false);
+    // No deleting: cancelled viewings stay on record (an error or zero rows, either way it stays).
+    await asUser(USER_A, `delete from viewings where id = '${v.id}'`);
+    expect(await rowsAs(USER_A, `select id from viewings where id = '${v.id}'`)).toHaveLength(1);
   });
 
   it("feedback is private to its author and can't be filed into another workspace", async () => {
@@ -306,9 +312,11 @@ describe("workflow", () => {
     expect((await send(USER_B, orgB, USER_A)).ok).toBe(false);
     expect(await rowsAs(USER_A, `select message from product_feedback`)).toHaveLength(1);
     expect(await rowsAs(USER_B, `select message from product_feedback`)).toEqual([]);
-    // Sent feedback isn't edited or deleted from the app.
-    expect((await asUser(USER_A, `update product_feedback set message = 'x'`)).ok).toBe(false);
-    expect((await asUser(USER_A, `delete from product_feedback`)).ok).toBe(false);
+    // Sent feedback isn't edited or deleted from the app: whether the statement
+    // errors or touches zero rows, the row stays as it was.
+    await asUser(USER_A, `update product_feedback set message = 'x'`);
+    await asUser(USER_A, `delete from product_feedback`);
+    expect(await rowsAs(USER_A, `select message from product_feedback`)).toEqual([{ message: "Jó lenne…" }]);
   });
 
   it("property photos stay in their workspace and folder", async () => {
@@ -350,8 +358,21 @@ describe("workflow", () => {
     expect((await asUser(USER_B, line(orgB, USER_A))).ok).toBe(false);
     expect(await rowsAs(USER_B, `select id from activity_log`)).toEqual([]);
     expect(await rowsAs(USER_A, `select summary from activity_log`)).toEqual([{ summary: "Feladatot vett fel" }]);
-    expect((await asUser(USER_A, `update activity_log set summary = 'x'`)).ok).toBe(false);
-    expect((await asUser(USER_A, `delete from activity_log`)).ok).toBe(false);
+    await asUser(USER_A, `update activity_log set summary = 'x'`);
+    await asUser(USER_A, `delete from activity_log`);
+    expect(await rowsAs(USER_A, `select summary from activity_log`)).toEqual([{ summary: "Feladatot vett fel" }]);
+  });
+
+  it("the Napló takes only same-site links, and automation lines only from the server", async () => {
+    const line = (actor: string, href: string | null) =>
+      asUser(USER_A, `insert into activity_log (organization_id, user_id, actor, summary, href) values ('${orgA}', '${USER_A}', '${actor}', 'Link teszt', ${href === null ? "null" : `'${href}'`})`);
+    expect((await line("dictation", "/clients/1")).ok).toBe(true);
+    expect((await line("assistant", "/")).ok).toBe(true);
+    expect((await line("assistant", "//evil.example")).ok).toBe(false);
+    expect((await line("assistant", "/\\evil.example")).ok).toBe(false);
+    expect((await line("assistant", "https://evil.example")).ok).toBe(false);
+    // A signed-in user can't pass their own line off as the automation's.
+    expect((await line("automation", null)).ok).toBe(false);
   });
 
   it("visit times are private to their user and workspace", async () => {
@@ -362,11 +383,247 @@ describe("workflow", () => {
     expect(await rowsAs(USER_B, `update user_visits set last_seen_at = now() where user_id = '${USER_A}' returning user_id`)).toEqual([]);
   });
 
+  it("anonymous visitors have no read access to listing photos in storage", async () => {
+    const policies = await db.query<{ policyname: string }>(
+      `select policyname from pg_policies where schemaname = 'storage' and tablename = 'objects' and 'anon' = any (roles)`,
+    );
+    expect(policies.rows).toEqual([]);
+  });
+
   it("rejects an inverted budget range", async () => {
     const r = await asUser(
       USER_A,
       `insert into clients (organization_id, full_name, budget_min, budget_max) values ('${orgA}', 'x', 90000000, 80000000)`,
     );
     expect(r.ok).toBe(false);
+  });
+});
+
+// A second agent in A's workspace: what a plain member may do to colleagues' things.
+describe("colleagues in one workspace", () => {
+  const USER_C = "00000000-0000-0000-0000-00000000000c";
+
+  beforeAll(async () => {
+    await db.exec(`
+      insert into auth.users (id, email) values ('${USER_C}', 'csaba@example.test');
+      insert into organization_members (organization_id, user_id, role) values ('${orgA}', '${USER_C}', 'member');
+      -- Supabase grants these on storage.objects; RLS then decides.
+      grant usage on schema storage to authenticated;
+      grant select, delete on storage.objects to authenticated;
+    `);
+  });
+
+  const outbox = (who: string, sender: string, clientId: string, status = "queued") =>
+    asUser(
+      who,
+      `insert into email_outbox (organization_id, user_id, client_id, event_key, to_email, subject, body, status)
+       values ('${orgA}', '${sender}', '${clientId}', 'test:${Math.random()}', 'vevo@example.test', 'Tárgy', 'Szöveg', '${status}') returning id`,
+    );
+
+  it("a member can't queue mail from a colleague's mailbox", async () => {
+    const clientId = await createClientAsA("Levél Lajos");
+    expect((await outbox(USER_C, USER_A, clientId)).ok).toBe(false);
+    expect((await outbox(USER_C, USER_C, clientId)).ok).toBe(true);
+  });
+
+  it("only the sender edits or approves a message; a manager may only cancel it", async () => {
+    const clientId = await createClientAsA("Jóváhagyó Judit");
+    const mine = await outbox(USER_A, USER_A, clientId, "awaiting_approval");
+    if (!mine.ok) throw new Error(mine.error);
+    const aId = mine.rows[0].id;
+    // C can't rewrite or approve A's message.
+    expect(await rowsAs(USER_C, `update email_outbox set body = 'x', status = 'queued' where id = '${aId}' returning id`)).toEqual([]);
+    expect((await rowsAs(USER_A, `select body from email_outbox where id = '${aId}'`))[0].body).toBe("Szöveg");
+
+    const theirs = await outbox(USER_C, USER_C, clientId, "awaiting_approval");
+    if (!theirs.ok) throw new Error(theirs.error);
+    const cId = theirs.rows[0].id;
+    // A (owner) can't approve C's message to go from C's mailbox, but can cancel it.
+    expect((await asUser(USER_A, `update email_outbox set status = 'queued' where id = '${cId}'`)).ok).toBe(false);
+    expect(await rowsAs(USER_A, `update email_outbox set status = 'cancelled' where id = '${cId}' returning id`)).toHaveLength(1);
+  });
+
+  it("a member deletes only their own files in the documents bucket", async () => {
+    const path = (f: string) => `${orgA}/office/${f}`;
+    await db.exec(`
+      insert into storage.objects (bucket_id, name, owner) values
+        ('documents', '${path("anna.pdf")}', '${USER_A}'),
+        ('documents', '${path("csaba.pdf")}', '${USER_C}');
+    `);
+    expect(await rowsAs(USER_C, `delete from storage.objects where name = '${path("anna.pdf")}' returning id`)).toEqual([]);
+    expect(await rowsAs(USER_C, `delete from storage.objects where name = '${path("csaba.pdf")}' returning id`)).toHaveLength(1);
+    // Another workspace can't, a manager can.
+    expect(await rowsAs(USER_B, `delete from storage.objects where name = '${path("anna.pdf")}' returning id`)).toEqual([]);
+    await db.exec(`insert into storage.objects (bucket_id, name, owner) values ('documents', '${path("c2.pdf")}', '${USER_C}')`);
+    expect(await rowsAs(USER_A, `delete from storage.objects where name = '${path("c2.pdf")}' returning id`)).toHaveLength(1);
+  });
+
+  it("a booking link stops when its agent leaves, and managers can see it", async () => {
+    const token = "FoglalasiLinkToken_12345";
+    expect((await asUser(USER_C, `insert into booking_links (organization_id, token) values ('${orgA}', '${token}')`)).ok).toBe(true);
+    expect(await rowsAs(USER_A, `select user_id from booking_links where token = '${token}'`)).toEqual([{ user_id: USER_C }]);
+    expect(await rowsAs(USER_B, `select id from booking_links where token = '${token}'`)).toEqual([]);
+
+    await db.exec(`delete from organization_members where organization_id = '${orgA}' and user_id = '${USER_C}'`);
+    expect(await rowsAs(USER_A, `select active from booking_links where token = '${token}'`)).toEqual([{ active: false }]);
+    // The former agent can't switch it back on.
+    expect(await rowsAs(USER_C, `update booking_links set active = true where token = '${token}' returning id`)).toEqual([]);
+    await db.exec("set role anon");
+    try {
+      expect((await db.query<{ page: unknown }>(`select public.booking_page('${token}') as page`)).rows[0].page).toBeNull();
+    } finally {
+      await db.exec("reset role");
+    }
+  });
+});
+
+// Fixes from the December review: deletes, same-workspace references,
+// erasure rules, invitations and grants.
+describe("review hardening", () => {
+  const USER_E = "00000000-0000-0000-0000-00000000000e";
+  const errorOf = (r: Result) => (r.ok ? "" : r.error);
+
+  beforeAll(async () => {
+    await db.exec(`
+      insert into auth.users (id, email) values ('${USER_E}', 'emese@example.test');
+      insert into organization_members (organization_id, user_id, role) values ('${orgA}', '${USER_E}', 'member');
+    `);
+  });
+
+  it("a member removes only what they added inside a record; managers remove anything", async () => {
+    const clients = [await createClientAsA("Törlő Teréz"), await createClientAsA("Törlő Tódor"), await createClientAsA("Törlő Tilda")];
+    const [prop] = await rowsAs(USER_A, `insert into properties (organization_id, title) values ('${orgA}', 'Törlés lakás') returning id`);
+    const [deal] = await rowsAs(
+      USER_A,
+      `insert into deals (organization_id, property_id, buyer_client_id) values ('${orgA}', '${prop.id}', '${clients[0]}') returning id`,
+    );
+    const [doc] = await rowsAs(
+      USER_A,
+      `insert into office_documents (organization_id, title, storage_path, file_name) values ('${orgA}', 'Kapcsolt fájl', '${orgA}/office/link-test.pdf', 'link-test.pdf') returning id`,
+    );
+    const cases: Record<string, (i: number) => string> = {
+      deal_offers: (i) => `insert into deal_offers (organization_id, deal_id, amount, made_by) values ('${orgA}', '${deal.id}', ${1000 + i}, 'buyer')`,
+      deal_parties: (i) => `insert into deal_parties (organization_id, deal_id, role, name) values ('${orgA}', '${deal.id}', 'lawyer', 'Ügyvéd ${i}')`,
+      contract_drafts: (i) => `insert into contract_drafts (organization_id, kind, title, deal_id) values ('${orgA}', 'adasveteli', 'Szerződés ${i}', '${deal.id}')`,
+      property_client_matches: (i) =>
+        `insert into property_client_matches (organization_id, property_id, client_id, status) values ('${orgA}', '${prop.id}', '${clients[i]}', 'dismissed')`,
+      office_document_links: (i) =>
+        `insert into office_document_links (organization_id, document_id, record_kind, record_id) values ('${orgA}', '${doc.id}', 'client', '${clients[i]}')`,
+      property_documents: (i) =>
+        `insert into property_documents (organization_id, property_id, kind, storage_path, file_name) values ('${orgA}', '${prop.id}', 'other', '${orgA}/del-${i}.pdf', 'del-${i}.pdf')`,
+    };
+    const add = async (who: string, sql: string) => (await rowsAs(who, `${sql} returning id`))[0].id as string;
+    for (const [table, insert] of Object.entries(cases)) {
+      const anna = await add(USER_A, insert(0));
+      const own = await add(USER_E, insert(1));
+      const other = await add(USER_E, insert(2));
+      // E can't remove A's row, can remove their own; the owner removes E's.
+      expect(await rowsAs(USER_E, `delete from ${table} where id = '${anna}' returning id`), table).toEqual([]);
+      expect(await rowsAs(USER_A, `select id from ${table} where id = '${anna}'`), table).toHaveLength(1);
+      expect(await rowsAs(USER_E, `delete from ${table} where id = '${own}' returning id`), table).toHaveLength(1);
+      expect(await rowsAs(USER_A, `delete from ${table} where id = '${other}' returning id`), table).toHaveLength(1);
+    }
+
+    // Checklist marks are shared: any member clears one.
+    const [mark] = await rowsAs(
+      USER_A,
+      `insert into property_documents (organization_id, property_id, kind, mark) values ('${orgA}', '${prop.id}', 'floor_plan', 'requested') returning id`,
+    );
+    expect(await rowsAs(USER_E, `delete from property_documents where id = '${mark.id}' returning id`)).toHaveLength(1);
+
+    // Seller reports are removed by managers only, even by their author.
+    const [report] = await rowsAs(
+      USER_E,
+      `insert into seller_reports (organization_id, property_id, period_start, period_end, subject, body)
+       values ('${orgA}', '${prop.id}', current_date - 7, current_date, 'Heti riport', 'Szöveg') returning id`,
+    );
+    expect(await rowsAs(USER_E, `delete from seller_reports where id = '${report.id}' returning id`)).toEqual([]);
+    expect(await rowsAs(USER_A, `delete from seller_reports where id = '${report.id}' returning id`)).toHaveLength(1);
+  });
+
+  it("records can't point at another workspace's rows", async () => {
+    const clientId = await createClientAsA("Idegen Ida");
+    // B can't draft a contract or queue mail about A's client from B's workspace.
+    expect(
+      (await asUser(USER_B, `insert into contract_drafts (organization_id, kind, title, client_id) values ('${orgB}', 'megtekintesi', 'x', '${clientId}')`)).ok,
+    ).toBe(false);
+    expect(
+      (
+        await asUser(
+          USER_B,
+          `insert into email_outbox (organization_id, user_id, client_id, event_key, to_email, subject, body)
+           values ('${orgB}', '${USER_B}', '${clientId}', 'idegen', 'vevo@example.test', 'Tárgy', 'Szöveg')`,
+        )
+      ).ok,
+    ).toBe(false);
+    // Nor link B's own file to A's client, or put it in A's folder.
+    const [doc] = await rowsAs(
+      USER_B,
+      `insert into office_documents (organization_id, title, storage_path, file_name) values ('${orgB}', 'B fájl', '${orgB}/office/b.pdf', 'b.pdf') returning id`,
+    );
+    const link = (recordId: string) =>
+      asUser(USER_B, `insert into office_document_links (organization_id, document_id, record_kind, record_id) values ('${orgB}', '${doc.id}', 'client', '${recordId}')`);
+    expect(errorOf(await link(clientId))).toMatch(/record_not_in_workspace/);
+    const [folderA] = await rowsAs(USER_A, `select id from office_document_folders limit 1`);
+    expect((await asUser(USER_B, `update office_documents set folder_id = '${folderA.id}' where id = '${doc.id}'`)).ok).toBe(false);
+    // In B's own workspace the same works.
+    const [clientB] = await rowsAs(USER_B, `insert into clients (organization_id, full_name) values ('${orgB}', 'Saját Sára') returning id`);
+    expect((await link(clientB.id as string)).ok).toBe(true);
+  });
+
+  it("erasing a client needs a manager, an archived client and the AML years to be over", async () => {
+    const clientId = await createClientAsA("Törlendő Tamás");
+    const erase = (who: string) => asUser(who, `select public.erase_client('${clientId}') as r`);
+    expect(errorOf(await erase(USER_E))).toMatch(/client_not_found/);
+    expect(errorOf(await erase(USER_A))).toMatch(/client_not_archived/);
+    await rowsAs(USER_A, `update clients set archived_at = now() where id = '${clientId}' returning id`);
+
+    // Identified today: kept for 8 years.
+    await rowsAs(
+      USER_A,
+      `insert into client_identifications (organization_id, client_id, kind, data_enc) values ('${orgA}', '${clientId}', 'person', 'titkos') returning id`,
+    );
+    expect(errorOf(await erase(USER_A))).toMatch(/client_retained_until/);
+
+    // Identified 9 years ago, but a deal since then keeps them too.
+    await rowsAs(USER_A, `update client_identifications set verified_on = (current_date - interval '9 years')::date where client_id = '${clientId}' returning id`);
+    const [prop] = await rowsAs(USER_A, `insert into properties (organization_id, title) values ('${orgA}', 'Törlendő lakás') returning id`);
+    const [deal] = await rowsAs(
+      USER_A,
+      `insert into deals (organization_id, property_id, seller_client_id) values ('${orgA}', '${prop.id}', '${clientId}') returning id`,
+    );
+    expect(errorOf(await erase(USER_A))).toMatch(/client_retained_until/);
+
+    await rowsAs(USER_A, `delete from deals where id = '${deal.id}' returning id`);
+    expect((await erase(USER_A)).ok).toBe(true);
+    expect(await rowsAs(USER_A, `select id from clients where id = '${clientId}'`)).toEqual([]);
+  });
+
+  it("an invitation is accepted only from a confirmed address", async () => {
+    const USER_D = "00000000-0000-0000-0000-00000000000d";
+    await db.exec(`insert into auth.users (id, email) values ('${USER_D}', 'dora@example.test')`);
+    const hash = "d".repeat(64);
+    await rowsAs(USER_A, `insert into organization_invitations (organization_id, email, token_hash) values ('${orgA}', 'dora@example.test', '${hash}') returning id`);
+    const accept = () => asUser(USER_D, `select public.accept_invitation('${hash}') as org`);
+
+    expect(errorOf(await accept())).toMatch(/invite_email_unconfirmed/);
+    expect(await rowsAs(USER_A, `select user_id from organization_members where user_id = '${USER_D}'`)).toEqual([]);
+
+    await db.exec(`update auth.users set email_confirmed_at = now() where id = '${USER_D}'`);
+    const joined = await accept();
+    expect(joined.ok && joined.rows).toEqual([{ org: orgA }]);
+  });
+
+  it("tables and functions keep only the grants they need", async () => {
+    const holds = async (check: string) => (await db.query<{ ok: boolean }>(`select ${check} as ok`)).rows[0].ok;
+    for (const table of ["product_feedback", "activity_log", "organization_invitations", "plans"]) {
+      for (const role of ["anon", "authenticated"]) {
+        for (const privilege of ["DELETE", "TRUNCATE"]) {
+          expect(await holds(`has_table_privilege('${role}', 'public.${table}', '${privilege}')`), `${role} ${privilege} ${table}`).toBe(false);
+        }
+      }
+    }
+    expect(await holds(`has_function_privilege('anon', 'public.redeem_signup_code(uuid, text)', 'EXECUTE')`)).toBe(false);
+    expect(await holds(`has_function_privilege('anon', 'public.accept_invitation(text)', 'EXECUTE')`)).toBe(false);
   });
 });

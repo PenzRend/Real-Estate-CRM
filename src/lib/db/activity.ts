@@ -4,6 +4,7 @@ import { startOfZonedDay } from "@/lib/i18n/timezone";
 import type { InteractionType, TaskPriority } from "@/lib/i18n/labels";
 import { searchTerm } from "@/lib/search";
 import { createClient } from "@/lib/supabase/server";
+import { discardNewClient } from "./clients";
 import type { Ref, TaskItem } from "@/lib/types/view-models";
 import type { CaptureSave, ClientUpdates } from "@/lib/validation/activity";
 
@@ -25,35 +26,65 @@ const FAILED = "A mentés nem sikerült. Próbáld újra; ha a hiba megmarad, sz
 
 export type Option = { id: string; name: string; detail?: string | null; reference?: string | null };
 
-export async function listClientOptions(user: CurrentUser): Promise<Option[]> {
+/** A picker's choices; `truncated` when the workspace has more than fit (pages can say so). */
+export type Options = Option[] & { truncated: boolean };
+
+// PostgREST's max_rows: a bigger limit would be cut off silently anyway.
+const PICKER_LIMIT = 1000;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Clients for pickers: the most recently updated ones (the likely choices when
+ * there are too many), shown by name. `include` is a client the page already
+ * points at, added even when it is older than the rest.
+ */
+export async function listClientOptions(user: CurrentUser, { include }: { include?: string | null } = {}): Promise<Options> {
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("clients")
-    .select("id, full_name, phone")
-    .eq("organization_id", user.organization.id)
-    .is("archived_at", null)
-    .order("full_name")
-    .limit(1000);
+  const base = () => supabase.from("clients").select("id, full_name, phone").eq("organization_id", user.organization.id).is("archived_at", null);
+  const [{ data, error, count }, extra] = await Promise.all([
+    supabase
+      .from("clients")
+      .select("id, full_name, phone", { count: "exact" })
+      .eq("organization_id", user.organization.id)
+      .is("archived_at", null)
+      .order("updated_at", { ascending: false })
+      .limit(PICKER_LIMIT),
+    include && UUID_RE.test(include) ? base().eq("id", include).maybeSingle() : Promise.resolve({ data: null }),
+  ]);
   if (error) throw new Error(`Failed to list clients: ${error.message}`);
-  return (data ?? []).map((c) => ({ id: c.id, name: c.full_name, detail: c.phone }));
+  const rows = [...(data ?? [])];
+  const added = extra.data;
+  if (added && !rows.some((c) => c.id === added.id)) rows.push(added);
+  rows.sort((a, b) => a.full_name.localeCompare(b.full_name, "hu"));
+  const options = rows.map((c) => ({ id: c.id, name: c.full_name, detail: c.phone }));
+  return Object.assign(options, { truncated: (count ?? 0) > (data ?? []).length });
 }
 
-export async function listPropertyOptions(user: CurrentUser): Promise<Option[]> {
+/** Listings for pickers: the newest first; `include` as for clients. */
+export async function listPropertyOptions(user: CurrentUser, { include }: { include?: string | null } = {}): Promise<Options> {
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("properties")
-    .select("id, title, city, district, reference_number")
-    .eq("organization_id", user.organization.id)
-    .is("archived_at", null)
-    .order("created_at", { ascending: false })
-    .limit(500);
+  const base = () => supabase.from("properties").select("id, title, city, district, reference_number").eq("organization_id", user.organization.id).is("archived_at", null);
+  const [{ data, error, count }, extra] = await Promise.all([
+    supabase
+      .from("properties")
+      .select("id, title, city, district, reference_number", { count: "exact" })
+      .eq("organization_id", user.organization.id)
+      .is("archived_at", null)
+      .order("created_at", { ascending: false })
+      .limit(PICKER_LIMIT),
+    include && UUID_RE.test(include) ? base().eq("id", include).maybeSingle() : Promise.resolve({ data: null }),
+  ]);
   if (error) throw new Error(`Failed to list properties: ${error.message}`);
-  return (data ?? []).map((p) => ({
+  const rows = [...(data ?? [])];
+  const added = extra.data;
+  if (added && !rows.some((p) => p.id === added.id)) rows.push(added);
+  const options = rows.map((p) => ({
     id: p.id,
     name: p.title,
     detail: [p.city, p.district].filter(Boolean).join(", ") || null,
     reference: p.reference_number,
   }));
+  return Object.assign(options, { truncated: (count ?? 0) > (data ?? []).length });
 }
 
 /** The client's current values, shown next to what the AI extracted. */
@@ -306,7 +337,7 @@ export async function saveCapture(user: CurrentUser, c: CaptureSave) {
     });
   } catch (error) {
     // A client created just now would be duplicated by the retry: remove it.
-    if (c.client.mode !== "existing") await supabase.from("clients").delete().eq("id", clientId).eq("organization_id", user.organization.id);
+    if (c.client.mode !== "existing") await discardNewClient(user, clientId);
     throw error;
   }
   // Talked to the client: the follow-up due by today is done, unless the note sets a new one.

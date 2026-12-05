@@ -20,6 +20,11 @@ export function toast(t: Omit<Toast, "id">) {
   return id;
 }
 
+/** For `.then(failedToast)` after an action: says why it did nothing; success shows on screen anyway. */
+export function failedToast(r: { ok: boolean; error?: string }) {
+  if (!r.ok && r.error) toast({ message: r.error });
+}
+
 function dismiss(id: number) {
   toasts = toasts.filter((t) => t.id !== id);
   emit();

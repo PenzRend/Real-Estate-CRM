@@ -12,6 +12,24 @@ import { createClient } from "@/lib/supabase/server";
 export async function POST(request: NextRequest) {
   const user = await getCurrentUser();
 
+  // One transcription at a time per agent: the limit is checked before and the
+  // usage logged after a call that can take a minute, so parallel uploads would
+  // all pass the check. Per server instance only; usage.ts reserving usage up
+  // front is the real fix across instances.
+  if (inFlight.has(user.id)) {
+    return NextResponse.json({ error: "Egy felvétel leírása már folyamatban van. Várd meg, és próbáld újra." }, { status: 429 });
+  }
+  inFlight.add(user.id);
+  try {
+    return await handle(request, user);
+  } finally {
+    inFlight.delete(user.id);
+  }
+}
+
+const inFlight = new Set<string>();
+
+async function handle(request: NextRequest, user: CurrentUser) {
   const limit = await aiLimitMessage(user);
   if (limit) return NextResponse.json({ error: limit }, { status: 429 });
 

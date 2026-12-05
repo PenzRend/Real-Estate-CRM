@@ -9,6 +9,17 @@ import { runTool, SourceRegistry, toolJsonSchemas, type Ctx, type Source } from 
 
 const MAX_STEPS = 12;
 
+/** The provider's machine-readable error code/type (OpenAI-style body), never its message text. */
+function providerErrorCode(body: string): string | null {
+  try {
+    const e = (JSON.parse(body) as { error?: { code?: unknown; type?: unknown } }).error;
+    const code = typeof e?.code === "string" ? e.code : typeof e?.type === "string" ? e.type : null;
+    return code ? code.slice(0, 60) : null;
+  } catch {
+    return null;
+  }
+}
+
 export const ASSISTANT_SYSTEM_PROMPT = `You are the assistant inside Flavio, a Hungarian real estate agent's CRM. Answer in Hungarian, briefly and concretely, like a capable colleague. Tool results use English field names; never copy them into the answer (budget → keret, follow-up → utánkövetés).
 
 Rules:
@@ -180,11 +191,12 @@ async function runWithOpenAiCompatible(
       15_000,
     );
     if (res.status === 429) {
-      console.error("assistant 429", (await res.text()).slice(0, 300));
+      await res.body?.cancel().catch(() => undefined);
+      console.error("assistant 429", sentTo);
       throw new AiError("rate limit", "Az AI-szolgáltatás most túlterhelt. Próbáld újra egy perc múlva.");
     }
     if (!res.ok) {
-      const detail = (await res.text()).slice(0, 300);
+      const detail = (await res.text()).slice(0, 2000);
       // Groq rejects a forced tool call when the model insists on answering
       // directly (e.g. declining a request); let it answer once that happens.
       if (res.status === 400 && step === 0 && forceTool && detail.includes("tool")) {
@@ -192,7 +204,8 @@ async function runWithOpenAiCompatible(
         step--;
         continue;
       }
-      console.error("assistant provider", res.status, detail);
+      // Status and the provider's error code only: the body can quote the client data we sent.
+      console.error("assistant provider", res.status, providerErrorCode(detail));
       throw new AiError(`provider ${res.status}`, "Az AI-asszisztens most nem érhető el. Próbáld újra.");
     }
     const body = (await readJson(res)) as {

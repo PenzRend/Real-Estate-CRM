@@ -2,6 +2,7 @@ import "server-only";
 import type { CurrentUser } from "@/lib/auth";
 import { startOfZonedDay } from "@/lib/i18n/timezone";
 import { searchTerm } from "@/lib/search";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type { ClientDetail, ClientListItem, PropertyListItem, TaskItem } from "@/lib/types/view-models";
 
@@ -75,6 +76,8 @@ export type ClientListFilters = {
   stemmedNames?: boolean;
   /** How many rows at most; the list shows LIST_LIMIT, the board more. */
   limit?: number;
+  /** 1-based page of `limit` rows. */
+  page?: number;
 };
 
 export const LIST_LIMIT = 100;
@@ -91,7 +94,7 @@ export function nameStems(term: string) {
     .map((w) => w.slice(0, 4));
 }
 
-export async function listClients(user: CurrentUser, f: ClientListFilters, now = new Date()) {
+export async function listClients(user: CurrentUser, f: ClientListFilters, now = new Date()): Promise<{ clients: ClientListItem[]; total: number; page: number }> {
   const supabase = await createClient();
   let query = supabase
     .from("clients")
@@ -150,9 +153,14 @@ export async function listClients(user: CurrentUser, f: ClientListFilters, now =
     ? query.order("next_follow_up_at", { ascending: true })
     : query.order("updated_at", { ascending: false });
 
-  const { data, count, error } = await query.limit(f.limit ?? LIST_LIMIT);
+  // id breaks ties, so pages don't overlap.
+  const size = f.limit ?? LIST_LIMIT;
+  const page = Math.max(1, f.page ?? 1);
+  const { data, count, error } = await query.order("id").range((page - 1) * size, page * size - 1);
+  // A page past the end (the list shrank since the link was made): show the first.
+  if (error?.code === "PGRST103" && page > 1) return listClients(user, { ...f, page: 1 }, now);
   if (error) throw new Error(`Failed to list clients: ${error.message}`);
-  return { clients: (data as ClientListRow[]).map(toListItem), total: count ?? 0 };
+  return { clients: (data as ClientListRow[]).map(toListItem), total: count ?? 0, page };
 }
 
 export async function countArchivedClients(user: CurrentUser) {
@@ -167,6 +175,31 @@ export async function countArchivedClients(user: CurrentUser) {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Undoes a client this request just inserted, when the step after it failed,
+ * so a retry doesn't leave a duplicate. RLS lets only owners and admins delete
+ * clients, so for members the service client removes it (the id comes from our
+ * own insert, and created_by pins it to this user); without that key it is
+ * archived instead, out of the active lists.
+ */
+export async function discardNewClient(user: CurrentUser, clientId: string) {
+  const supabase = await createClient();
+  const own = await supabase.from("clients").delete().eq("id", clientId).eq("organization_id", user.organization.id).select("id");
+  if (!own.error && own.data?.length) return;
+  const admin = createAdminClient();
+  if (admin) {
+    const { data, error } = await admin.from("clients").delete().eq("id", clientId).eq("organization_id", user.organization.id).eq("created_by", user.id).select("id");
+    if (!error && data?.length) return;
+    if (error) console.error("discardNewClient admin delete failed", error.code);
+  }
+  const { error } = await supabase
+    .from("clients")
+    .update({ archived_at: new Date().toISOString() })
+    .eq("id", clientId)
+    .eq("organization_id", user.organization.id);
+  if (error) console.error("discardNewClient archive failed", error.code);
+}
 
 /** The raw row, for edit forms. Null when missing or not in the user's workspace. */
 export async function getClientRow(user: CurrentUser, id: string): Promise<ClientRow | null> {

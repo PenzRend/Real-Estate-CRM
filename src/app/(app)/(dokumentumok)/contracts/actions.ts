@@ -52,7 +52,8 @@ export async function aiReviewContractAction(id: string) {
 
 export async function deleteContractAction(id: string) {
   const user = await getCurrentUser();
-  await deleteDraft(user, String(id));
+  const r = await deleteDraft(user, String(id));
+  if (!r.ok) return r;
   redirect("/contracts");
 }
 

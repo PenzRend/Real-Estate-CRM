@@ -133,7 +133,7 @@ export function PropertyForm({ action, owners, initialValues = {}, submitLabel, 
           <Input id="bathroom_count" name="bathroom_count" inputMode="numeric" defaultValue={v("bathroom_count")} aria-invalid={invalid("bathroom_count")} />
         </Field>
         <Field label="Emelet" htmlFor="floor" error={errors.floor}>
-          <Input id="floor" name="floor" placeholder="Pl. 3. emelet" defaultValue={v("floor")} />
+          <Input id="floor" name="floor" placeholder="Pl. 3. emelet" defaultValue={v("floor")} aria-invalid={invalid("floor")} />
         </Field>
         <Field label="Épület típusa" htmlFor="building_type" error={errors.building_type}>
           <Input id="building_type" name="building_type" placeholder="Pl. tégla, panel, új építésű" defaultValue={v("building_type")} />
@@ -142,7 +142,7 @@ export function PropertyForm({ action, owners, initialValues = {}, submitLabel, 
           <Input id="condition" name="condition" placeholder="Pl. felújított" defaultValue={v("condition")} />
         </Field>
         <Field label="Energetikai besorolás" htmlFor="energy_rating" error={errors.energy_rating}>
-          <Input id="energy_rating" name="energy_rating" placeholder="Pl. BB" defaultValue={v("energy_rating")} />
+          <Input id="energy_rating" name="energy_rating" placeholder="Pl. BB" defaultValue={v("energy_rating")} aria-invalid={invalid("energy_rating")} />
         </Field>
         <div className="grid gap-2 sm:col-span-2 sm:grid-cols-3">
           <FeatureSelect name="has_balcony" label="Erkély / terasz" value={v("has_balcony")} />
@@ -158,13 +158,14 @@ export function PropertyForm({ action, owners, initialValues = {}, submitLabel, 
           ))}
         </div>
         {EXTRAS.filter((e) => e.kind !== "flag").map((e) => (
-          <Field key={e.key} label={e.label} htmlFor={extraField(e.key)}>
+          <Field key={e.key} label={e.label} htmlFor={extraField(e.key)} error={errors[extraField(e.key)]}>
             <Input
               id={extraField(e.key)}
               name={extraField(e.key)}
               inputMode={e.kind === "number" ? "numeric" : undefined}
               placeholder={"placeholder" in e ? e.placeholder : undefined}
               defaultValue={v(extraField(e.key))}
+              aria-invalid={invalid(extraField(e.key))}
             />
           </Field>
         ))}

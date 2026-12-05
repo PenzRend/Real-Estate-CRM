@@ -5,6 +5,7 @@ import { structuredCall } from "@/lib/ai/structured";
 import { aiLimitMessage, logAiUsage } from "@/lib/ai/usage";
 import { getIdentification } from "@/lib/aml/data";
 import { ID_DOCUMENTS } from "@/lib/aml/identification";
+import { deleteOutcome, type ActionResult } from "@/lib/action-failed";
 import type { CurrentUser } from "@/lib/auth";
 import { DOCUMENTS_BUCKET } from "@/lib/documents/data";
 import { propertyTypeLabels } from "@/lib/i18n/labels";
@@ -390,10 +391,10 @@ export async function approveDraft(user: CurrentUser, id: string): Promise<{ ok:
   return { ok: true, documentId: doc.id };
 }
 
-export async function deleteDraft(user: CurrentUser, id: string) {
-  if (!UUID.test(id)) return;
+export async function deleteDraft(user: CurrentUser, id: string): Promise<ActionResult> {
+  if (!UUID.test(id)) return { ok: false, error: "Ismeretlen szerződés." };
   const supabase = await db();
-  await supabase.from("contract_drafts").delete().eq("id", id).eq("organization_id", user.organization.id);
+  return deleteOutcome(await supabase.from("contract_drafts").delete().eq("id", id).eq("organization_id", user.organization.id).select("id"), "contract draft");
 }
 
 export type DraftListItem = { id: string; kind: ContractKind; label: string; title: string; status: "draft" | "approved"; origin: "manual" | "auto"; createdAt: string };

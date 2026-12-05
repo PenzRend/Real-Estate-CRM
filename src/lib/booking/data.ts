@@ -3,6 +3,8 @@ import { randomBytes } from "node:crypto";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import type { CurrentUser } from "@/lib/auth";
 import { pushToUser } from "@/lib/push/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { asBackgroundJob } from "@/lib/supabase/db";
 import { createClient } from "@/lib/supabase/server";
 import { supabasePublishableKey, supabaseUrl } from "@/lib/supabase/env";
 import type { BookingSettings, Busy } from "./slots";
@@ -131,10 +133,14 @@ export async function bookPublic(
   }
   const r = data as { ok: boolean; error?: string; agent_id?: string; title?: string };
   if (!r.ok) return { ok: false, error: r.error ?? "A foglalás nem sikerült." };
-  // The agent hears about it on their phone (where notifications are on).
-  if (r.agent_id) {
+  // The agent hears about it on their phone (where notifications are on). The
+  // visitor has no session, so the push runs as a background job: the anon
+  // client can't see push_subscriptions. agent_id comes from the token-checked RPC.
+  const admin = r.agent_id ? createAdminClient() : null;
+  if (r.agent_id && admin) {
+    const agentId = r.agent_id;
     const when = new Intl.DateTimeFormat("hu-HU", { month: "long", day: "numeric", weekday: "long", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Budapest" }).format(new Date(input.start));
-    await pushToUser(r.agent_id, { title: "Új online foglalás", body: `${input.name.trim()} – ${r.title}, ${when}`, url: "/calendar" }).catch(() => 0);
+    await asBackgroundJob(admin, () => pushToUser(agentId, { title: "Új online foglalás", body: `${input.name.trim()} – ${r.title}, ${when}`, url: "/calendar" })).catch(() => 0);
   }
   return { ok: true, title: r.title ?? "" };
 }

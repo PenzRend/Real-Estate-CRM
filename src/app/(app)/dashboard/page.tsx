@@ -18,7 +18,7 @@ import { InstallBanner } from "@/components/app-shell/install-banner";
 import { DealsPulse } from "@/components/deals/deals-pulse";
 import { dealSummary } from "@/lib/deals/data";
 import { MonthLine } from "@/components/team/my-month";
-import { utcToZonedLocal } from "@/lib/i18n/timezone";
+import { budapestToday, utcToZonedLocal } from "@/lib/i18n/timezone";
 import { officeStats } from "@/lib/team/office-data";
 import { TodayStrip } from "@/components/dashboard/today-strip";
 import { WeekCard } from "@/components/team/week-card";
@@ -99,7 +99,7 @@ async function DashboardContent({ searchParams }: Pick<PageProps<"/dashboard">, 
           {emailsWaiting > 0 && <OutboxWaiting count={emailsWaiting} />}
           {week && <WeekCard summary={week} />}
           {me && <MonthLine me={me} />}
-          {(deals.openCount > 0 || deals.upcoming.length > 0) && <DealsPulse summary={deals} today={now.toISOString().slice(0, 10)} />}
+          {(deals.openCount > 0 || deals.upcoming.length > 0) && <DealsPulse summary={deals} today={budapestToday(now)} />}
         </>
       }
       // Today's own viewings are in "Mai útvonal"; here only the ones still waiting for "Hogy sikerült?".

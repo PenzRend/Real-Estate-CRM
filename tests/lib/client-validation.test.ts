@@ -117,6 +117,19 @@ describe("parseClientForm", () => {
       expect(r.errors.preferred_property_types).toBeDefined();
     }
   });
+
+  it("shows the range errors together with the other errors on the first save", () => {
+    const r = parseClientForm(
+      form({ ...base, phone: "abc-xyz", email: "nincs-kukac", budget_min: "90M", budget_max: "50M", min_area_sqm: "200", max_area_sqm: "50" }),
+    );
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.errors.phone).toBeDefined();
+      expect(r.errors.email).toBeDefined();
+      expect(r.errors.budget_max).toBe("A maximum nem lehet kisebb a minimumnál.");
+      expect(r.errors.max_area_sqm).toBe("A maximum nem lehet kisebb a minimumnál.");
+    }
+  });
 });
 
 describe("searchTerm", () => {

@@ -2,11 +2,12 @@ import { Handshake, Plus } from "lucide-react";
 import { ButtonLink } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import type { Deal } from "@/lib/deals/data";
+import { budapestToday } from "@/lib/i18n/timezone";
 import { DealCard } from "./deal-card";
 
 /** The deals of a listing or a client, with a one-click start that fills in what is known. */
 export function DealsCard({ deals, newHref, empty }: { deals: Deal[]; newHref: string; empty: string }) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = budapestToday();
   return (
     <Card>
       <CardHeader

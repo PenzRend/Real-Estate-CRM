@@ -34,16 +34,19 @@ export async function undoDismissMatchAction(propertyId: string, clientId: strin
   if (!UUID.test(propertyId) || !UUID.test(clientId)) return { ok: false, error: "Ismeretlen ingatlan vagy ügyfél." };
   const user = await getCurrentUser();
   const supabase = await createClient();
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("property_client_matches")
     .delete()
     .eq("organization_id", user.organization.id)
     .eq("property_id", propertyId)
     .eq("client_id", clientId)
-    .eq("status", "dismissed");
+    .eq("status", "dismissed")
+    .select("id");
   if (error) {
     console.error("match undo failed", error.code);
     return { ok: false, error: "A visszavonás nem sikerült. Próbáld újra." };
   }
+  // Nothing removed: a colleague hid it, and only they or a manager may bring it back.
+  if (!data?.length) return { ok: false, error: "Ezt egy kollégád rejtette el: csak ő vagy a csapat tulajdonosa, adminja hozhatja vissza." };
   return { ok: true };
 }

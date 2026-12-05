@@ -1,5 +1,6 @@
 import "server-only";
 import type { CurrentUser } from "@/lib/auth";
+import { budapestToday } from "@/lib/i18n/timezone";
 import { decryptToken, encryptToken } from "@/lib/mail/crypto";
 import { db } from "@/lib/supabase/db";
 import { companySchema, personSchema, retainUntil, type CompanyData, type IdentificationSummary, type PersonData } from "./identification";
@@ -65,7 +66,7 @@ export async function saveIdentification(user: CurrentUser, clientId: string, ki
     pep: d.pep === "yes",
     risk: d.pep === "yes" ? "high" : "normal",
     document_expires_on: "document_expires_on" in d && d.document_expires_on ? d.document_expires_on : null,
-    verified_on: new Date().toISOString().slice(0, 10),
+    verified_on: budapestToday(),
   };
   const { data: existing } = await supabase.from("client_identifications").select("id").eq("client_id", clientId).maybeSingle();
   const { error } = existing

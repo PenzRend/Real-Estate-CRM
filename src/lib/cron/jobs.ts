@@ -5,7 +5,7 @@ import { syncMailbox, type Arrival } from "@/lib/mail/sync";
 import { draftReport, dueWeeklyReports, sendReport } from "@/lib/reports/data";
 import { dueReminders, sendViewingReminder } from "@/lib/viewings/reminders";
 import { chatNoticeText, chatRecipients } from "@/lib/chat/notify";
-import { enqueueForEvent, sendOutboxItem } from "@/lib/email-auto/outbox";
+import { enqueueForEvent, releaseStuckSends, sendOutboxItem } from "@/lib/email-auto/outbox";
 import { arrivalsMessage } from "@/lib/push/messages";
 import { weekSummary } from "@/lib/team/week-summary";
 import { weekLine } from "@/lib/team/week-text";
@@ -25,22 +25,45 @@ export type CronJob = (typeof CRON_JOBS)[number];
 
 type JobResult = Record<string, number | string>;
 
-/** Runs `fn` on the items, a few at a time. */
-async function inBatches<T>(items: T[], size: number, fn: (item: T) => Promise<void>) {
-  for (let i = 0; i < items.length; i += size) await Promise.all(items.slice(i, i + size).map(fn));
+/** Runs `fn` on the items, a few at a time; no new batch starts after `until` (ms). Returns how many were left. */
+async function inBatches<T>(items: T[], size: number, fn: (item: T) => Promise<void>, until = Infinity): Promise<number> {
+  for (let i = 0; i < items.length; i += size) {
+    if (Date.now() > until) return items.length - i;
+    await Promise.all(items.slice(i, i + size).map(fn));
+  }
+  return 0;
 }
 
 /**
- * Every connected mailbox is checked for new mail; whoever got a portal
- * inquiry or a client's email gets a notification on their devices.
+ * Mailbox checks stop starting after this much of a run (the route has 60 s);
+ * the ones left are checked next time, two minutes later.
+ */
+const SYNC_BUDGET_MS = 35_000;
+
+/** "organization|user" for every membership in these workspaces: who may still hear about their records. */
+async function memberKeys(admin: SupabaseClient, orgs: string[]): Promise<Set<string>> {
+  if (!orgs.length) return new Set();
+  const { data } = await admin.from("organization_members").select("organization_id, user_id").in("organization_id", orgs);
+  return new Set((data ?? []).map((m) => `${m.organization_id}|${m.user_id}`));
+}
+
+/**
+ * The due automatic emails go first, so they never wait behind the mailbox
+ * checks; then every connected mailbox is checked for new mail, and whoever
+ * got a portal inquiry or a client's email gets a notification on their devices.
  */
 async function mailJob(admin: SupabaseClient): Promise<JobResult> {
+  const started = Date.now();
+  const emailsReleased = await asBackgroundJob(admin, () => releaseStuckSends(new Date())).catch(() => 0);
+  const emailsSent = await sendDueOutbox(admin);
   const { data: mailboxes, error } = await admin.from("mailboxes").select("id, user_id, organization_id").neq("status", "revoked").limit(5000);
   if (error) throw new Error(`mailboxes: ${error.message}`);
   const arrivals = new Map<string, Arrival[]>();
   let synced = 0;
   let failed = 0;
-  await inBatches(mailboxes ?? [], 4, async (m) => {
+  // Shuffled: when the budget runs out, a different set waits each time (a broken mailbox never stays first).
+  const order = [...(mailboxes ?? [])].sort(() => Math.random() - 0.5);
+  const syncSkipped = await inBatches(order, 4, async (m) => {
     const user = await jobUser(admin, m.user_id, m.organization_id);
     if (!user) return;
     const r = await asBackgroundJob(admin, () => syncMailbox(user, m.id)).catch((e) => {
@@ -53,26 +76,32 @@ async function mailJob(admin: SupabaseClient): Promise<JobResult> {
     }
     synced++;
     if (r.arrivals.length) arrivals.set(m.user_id, [...(arrivals.get(m.user_id) ?? []), ...r.arrivals]);
-  });
+  }, started + SYNC_BUDGET_MS);
   let notified = 0;
   for (const [userId, list] of arrivals) {
     const message = arrivalsMessage(list);
-    if (message) notified += await asBackgroundJob(admin, () => pushToUser(userId, message));
+    if (message) notified += await asBackgroundJob(admin, () => pushToUser(userId, message)).catch(() => 0);
   }
   return {
+    emailsSent,
+    emailsReleased,
     synced,
     failed,
+    syncSkipped,
     newEmails: [...arrivals.values()].reduce((n, l) => n + l.length, 0),
     notified,
     leadsAnnounced: await announceNewLeads(admin),
     chatNotified: await announceChatMessages(admin),
     feedbackPrompts: await feedbackPrompts(admin, new Date()),
-    emailsSent: await sendDueOutbox(admin),
   };
 }
 
+/** The outbox gets this much of a run; what's left goes two minutes later. */
+const OUTBOX_BUDGET_MS = 20_000;
+
 /** Automatic emails whose time has come (approved, or set to go by themselves), from each agent's mailbox. */
 async function sendDueOutbox(admin: SupabaseClient): Promise<number> {
+  const until = Date.now() + OUTBOX_BUDGET_MS;
   const { data: due } = await admin
     .from("email_outbox")
     .select("id, user_id, organization_id, subject, to_email")
@@ -82,12 +111,15 @@ async function sendDueOutbox(admin: SupabaseClient): Promise<number> {
     .limit(100);
   let sent = 0;
   for (const m of due ?? []) {
+    if (Date.now() > until) break;
     const user = await jobUser(admin, m.user_id, m.organization_id);
     if (!user) {
-      await admin.from("email_outbox").update({ status: "failed", error: "A küldő már nem tagja a munkaterületnek." }).eq("id", m.id);
+      await admin.from("email_outbox").update({ status: "failed", error: "A küldő már nem tagja a munkaterületnek." }).eq("id", m.id).eq("status", "queued");
       continue;
     }
-    const r = await asBackgroundJob(admin, () => sendOutboxItem(user, m.id)).catch(() => ({ ok: false as const }));
+    const r = await asBackgroundJob(admin, () => sendOutboxItem(user, m.id)).catch(() => ({ ok: false as const, busy: false }));
+    // Another run (or "Küldés most") has it: that one reports it.
+    if (!r.ok && r.busy) continue;
     if (r.ok) sent++;
     await asBackgroundJob(admin, () =>
       logActivity(user, "automation", r.ok ? `Automatikus levél elküldve: „${m.subject}” → ${m.to_email}` : `Nem sikerült elküldeni az automatikus levelet: „${m.subject}” → ${m.to_email}`, "/inbox"),
@@ -170,17 +202,19 @@ async function announceChatMessages(admin: SupabaseClient): Promise<number> {
 async function announceNewLeads(admin: SupabaseClient): Promise<number> {
   const { data: fresh } = await admin
     .from("clients")
-    .select("id, full_name, assigned_to, created_by, lead_source")
+    .select("id, organization_id, full_name, assigned_to, created_by, lead_source")
     .is("lead_notified_at", null)
     .not("assigned_to", "is", null)
     .gte("created_at", new Date(Date.now() - 86_400_000).toISOString())
     .limit(500);
+  // Only to an agent still in the client's workspace (the admin client sees every workspace).
+  const members = await memberKeys(admin, [...new Set((fresh ?? []).map((c) => c.organization_id as string))]);
   let sent = 0;
   for (const c of fresh ?? []) {
-    if (c.assigned_to !== c.created_by) {
+    if (c.assigned_to !== c.created_by && members.has(`${c.organization_id}|${c.assigned_to}`)) {
       sent += await asBackgroundJob(admin, () =>
         pushToUser(c.assigned_to as string, { title: `Új ügyfelet kaptál: ${c.full_name}`, body: c.lead_source ? `Forrás: ${c.lead_source}` : "Nézd meg, és vedd fel vele a kapcsolatot.", url: `/clients/${c.id}`, tag: `lead-${c.id}` }),
-      );
+      ).catch(() => 0);
     }
     await admin.from("clients").update({ lead_notified_at: new Date().toISOString() }).eq("id", c.id);
   }
@@ -325,6 +359,7 @@ async function dayViewings(admin: SupabaseClient, rows: ViewingRow[]) {
   );
   return rows.map((r) => ({
     id: r.id,
+    organizationId: r.organization_id,
     agent: r.agent,
     startsAt: r.starts_at,
     durationMinutes: r.duration_minutes,
@@ -354,17 +389,24 @@ async function morningBriefJob(admin: SupabaseClient, now: Date): Promise<JobRes
     .lte("starts_at", new Date(now.getTime() + 2 * 86_400_000).toISOString())
     .limit(5000);
   const viewings = todaysViewings(await dayViewings(admin, (rows ?? []).map(withAgent)), now);
+  // The admin client sees every workspace: only the ones the agent is still in count.
+  const { data: memberships } = await admin.from("organization_members").select("organization_id, user_id").in("user_id", users).limit(10_000);
+  const orgsOf = new Map<string, string[]>();
+  for (const m of memberships ?? []) orgsOf.set(m.user_id, [...(orgsOf.get(m.user_id) ?? []), m.organization_id as string]);
   const endOfDay = new Date(now.getTime() + 18 * 3600_000).toISOString();
   let sent = 0;
   for (const userId of users) {
+    const orgs = orgsOf.get(userId) ?? [];
+    if (!orgs.length) continue;
     const { count } = await admin
       .from("tasks")
       .select("id", { count: "exact", head: true })
+      .in("organization_id", orgs)
       .in("status", ["todo", "in_progress"])
       .lte("due_at", endOfDay)
       .or(`assigned_to.eq.${userId},and(assigned_to.is.null,created_by.eq.${userId})`);
     const message = morningMessage(
-      viewings.filter((v) => v.agent === userId),
+      viewings.filter((v) => v.agent === userId && orgs.includes(v.organizationId)),
       count ?? 0,
     );
     if (!message) continue;
@@ -387,11 +429,13 @@ async function feedbackPrompts(admin: SupabaseClient, now: Date): Promise<number
     const end = new Date(v.startsAt).getTime() + v.durationMinutes * 60_000;
     return end <= now.getTime() && end > now.getTime() - 3600_000;
   });
+  const members = await memberKeys(admin, [...new Set(ended.map((v) => v.organizationId))]);
   let sent = 0;
   for (const v of ended) {
     // Marked first, so a slow push never asks twice.
     await admin.from("viewings").update({ feedback_prompted_at: now.toISOString() }).eq("id", v.id);
-    if (!v.agent) continue;
+    // Not to an agent who has left the workspace: the notice names the client.
+    if (!v.agent || !members.has(`${v.organizationId}|${v.agent}`)) continue;
     sent += await asBackgroundJob(admin, () =>
       pushToUser(v.agent!, { title: "Hogy sikerült a megtekintés?", body: `${v.client.name} – ${v.property.name}`, url: `/dashboard?feedback=${v.id}`, tag: `feedback-${v.id}` }),
     ).catch(() => 0);

@@ -3,12 +3,13 @@ import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { cache } from "react";
 import type { MediaItem } from "@/lib/db/media";
 import { MEDIA_BUCKET } from "@/lib/media/rules";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { supabasePublishableKey, supabaseUrl } from "@/lib/supabase/env";
 
 // The client-facing listing page's data. Read as an anonymous visitor (no
 // session cookies, whoever opens it), through shared_listing(): only what the
-// page shows, only for active links. Photos come as short-lived signed links,
-// allowed by the "shared listings" storage policy.
+// page shows, only for active links. Photos come as short-lived signed links
+// that the server makes for the paths shared_listing() returned.
 
 export type SharedListing = {
   title: string;
@@ -63,8 +64,11 @@ export const getSharedListing = cache(async (token: string): Promise<SharedListi
   if (!data) return null;
   const raw = data as Raw;
 
+  // Signed by the server for exactly the files shared_listing() returned for
+  // this token; anonymous visitors have no read access to the bucket itself.
+  const storage = createAdminClient()?.storage.from(MEDIA_BUCKET);
   const paths = raw.media.flatMap((m) => [m.path, ...(m.thumb ? [m.thumb] : [])]);
-  const { data: signed } = paths.length ? await supabase.storage.from(MEDIA_BUCKET).createSignedUrls(paths, PAGE_LINK_SECONDS) : { data: [] };
+  const { data: signed } = storage && paths.length ? await storage.createSignedUrls(paths, PAGE_LINK_SECONDS) : { data: [] };
   const link = new Map((signed ?? []).filter((s) => s.signedUrl && s.path).map((s) => [s.path!, s.signedUrl]));
   const media: MediaItem[] = raw.media.map((m) => ({
     id: m.id,
@@ -80,7 +84,7 @@ export const getSharedListing = cache(async (token: string): Promise<SharedListi
   }));
 
   const cover = raw.media.find((m) => m.kind === "photo");
-  const preview = cover ? await supabase.storage.from(MEDIA_BUCKET).createSignedUrl(cover.thumb ?? cover.path, PREVIEW_LINK_SECONDS) : null;
+  const preview = storage && cover ? await storage.createSignedUrl(cover.thumb ?? cover.path, PREVIEW_LINK_SECONDS) : null;
 
   return {
     title: String(raw.title),

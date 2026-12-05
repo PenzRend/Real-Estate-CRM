@@ -98,8 +98,11 @@ export async function writeAiParagraphs(user: CurrentUser, instructions: string[
       { maxTokens: 2000, failMessage: "" },
     );
     await logAiUsage(user, { status: "success", operation: "assistant", model: r.model, inputTokens: r.inputTokens, outputTokens: r.outputTokens });
-    return r.data.paragraphs;
+    // One paragraph per instruction, or none: a shifted or missing one would land in the wrong place of the letter.
+    const paragraphs = r.data.paragraphs.map((p) => p.trim());
+    return paragraphs.length === instructions.length && paragraphs.every(Boolean) ? paragraphs : null;
   } catch {
+    await logAiUsage(user, { status: "error", operation: "assistant" });
     return null;
   }
 }

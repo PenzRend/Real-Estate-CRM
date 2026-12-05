@@ -87,8 +87,91 @@ async function sendImages(tabId, source, images) {
   }
 }
 
+// --- Who may send what. Messages only come from this extension's own pages and
+// content scripts; these checks also pin each kind to the place it belongs. ---
+
+const ARM_MS = 30_000;
+const TAB_AUTH_MS = 3 * 60_000;
+
+function originOf(url) {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+}
+
+/** A content script on the portal the hand-off reads (handoff.js runs only there). */
+function fromPortal(sender) {
+  if (!sender.tab || !sender.url) return false;
+  try {
+    const url = new URL(sender.url);
+    return url.protocol === "https:" && (url.hostname === "ingatlan.com" || url.hostname === "www.ingatlan.com");
+  } catch {
+    return false;
+  }
+}
+
+/** The extension's own popup. */
+const fromPopup = (sender) => !sender.tab && sender.url === chrome.runtime.getURL("popup.html");
+
+/** The bridge script on the CRM the extension is set up for. */
+async function fromCrm(sender) {
+  if (!sender.tab || !sender.url) return false;
+  const { crmUrl } = await chrome.storage.sync.get({ crmUrl: DEFAULT_CRM });
+  return originOf(sender.url) === originOf(crmUrl);
+}
+
+const listingPath = (raw) => {
+  try {
+    return new URL(raw).pathname;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * A click on the CRM's import screen arms one hand-off: the next listing tab
+ * it opens (that same tab's child, within seconds) may read and send itself.
+ * Kept in session storage: the service worker can stop in between.
+ */
+async function arm(sender, href) {
+  await chrome.storage.session.set({ armed: { tabId: sender.tab.id, path: href ? listingPath(href) : null, at: Date.now() } });
+}
+
+/** Is this portal tab's hand-off confirmed? Uses up the armed click; the tab keeps its confirmation for a few minutes (the portal's check page reloads it). */
+async function claim(sender, path) {
+  const key = `tab:${sender.tab.id}`;
+  const { armed, [key]: auth } = await chrome.storage.session.get(["armed", key]);
+  if (auth && auth.path === path && Date.now() - auth.at < TAB_AUTH_MS) return true;
+  if (!armed || Date.now() - armed.at > ARM_MS) return false;
+  if (armed.path && armed.path !== path) return false;
+  // Chrome records which tab opened this one; when it does, it must be the CRM tab that was clicked.
+  if (sender.tab.openerTabId !== undefined && sender.tab.openerTabId !== armed.tabId) return false;
+  await chrome.storage.session.remove("armed");
+  await chrome.storage.session.set({ [key]: { path, at: Date.now() } });
+  return true;
+}
+
+chrome.tabs.onRemoved.addListener((tabId) => void chrome.storage.session.remove(`tab:${tabId}`));
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (sender.id !== chrome.runtime.id) return;
+  if (message?.type === "handoff-arm") {
+    if (message.href !== null && typeof message.href !== "string") return;
+    void fromCrm(sender).then((ok) => (ok ? arm(sender, message.href) : undefined));
+    return;
+  }
+  if (message?.type === "handoff-claim") {
+    if (!fromPortal(sender) || typeof message.path !== "string") return;
+    claim(sender, message.path).then(
+      (ok) => sendResponse({ ok }),
+      () => sendResponse({ ok: false }),
+    );
+    return true; // answers asynchronously
+  }
   if (message?.type !== "open-crm" || typeof message.fragment !== "string") return;
+  if (!fromPopup(sender) && !fromPortal(sender)) return;
   if (!/^import=[A-Za-z0-9_-]+$/.test(message.fragment)) return;
   // Confirms receipt, so the sender can show "sent".
   sendResponse({ ok: true });

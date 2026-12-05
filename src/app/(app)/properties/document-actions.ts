@@ -13,8 +13,9 @@ export async function addDocumentAction(propertyId: string, d: { kind: string; p
 
 export async function deleteDocumentAction(id: string) {
   const user = await getCurrentUser();
-  await deleteDocument(user, id);
-  refresh();
+  const r = await deleteDocument(user, id);
+  if (r.ok) refresh();
+  return r;
 }
 
 export async function setDocumentMarkAction(propertyId: string, kind: string, mark: "not_needed" | null) {

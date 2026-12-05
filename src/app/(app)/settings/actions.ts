@@ -1,10 +1,12 @@
 "use server";
 
+import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
 import { AVATARS_BUCKET } from "@/lib/avatar";
 import { authErrorMessage, newPassword } from "@/lib/password";
+import { supabasePublishableKey, supabaseUrl } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
 
 export type SettingsState = { ok?: boolean; error?: string; message?: string };
@@ -65,12 +67,22 @@ export async function removeAvatarAction() {
 export async function changePasswordAction(_: SettingsState, formData: FormData): Promise<SettingsState> {
   await getCurrentUser();
   const parsed = z
-    .object({ password: newPassword, confirm: z.string() })
+    .object({ current: z.string().min(1, "Add meg a jelenlegi jelszavad."), password: newPassword, confirm: z.string() })
     .refine((v) => v.password === v.confirm, { message: "A két jelszó nem egyezik." })
-    .safeParse({ password: formData.get("password"), confirm: formData.get("confirm") });
+    .safeParse({ current: formData.get("current"), password: formData.get("password"), confirm: formData.get("confirm") });
   if (!parsed.success) return { error: parsed.error.issues[0].message };
 
   const supabase = await createClient();
+  // An open session on someone else's device must not be enough to take over
+  // the account: check the current password on a throwaway client, so the
+  // user's own session cookies stay as they are.
+  const { data: auth } = await supabase.auth.getUser();
+  if (!auth.user?.email) return { error: "A jelszót most nem lehet módosítani. Jelentkezz be újra." };
+  const check = createSupabaseClient(supabaseUrl, supabasePublishableKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  const { error: wrong } = await check.auth.signInWithPassword({ email: auth.user.email, password: parsed.data.current });
+  if (wrong) return { error: "A jelenlegi jelszó nem helyes." };
+  await check.auth.signOut({ scope: "local" });
+
   const { error } = await supabase.auth.updateUser({ password: parsed.data.password });
   if (error) return { error: authErrorMessage(error) };
   return { ok: true, message: "A jelszavad megváltozott." };

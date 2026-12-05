@@ -4,10 +4,11 @@ import type { CurrentUser } from "@/lib/auth";
 import { appOrigin } from "@/lib/origin";
 import { pushToUser } from "@/lib/push/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { db } from "@/lib/supabase/db";
 import { createClient } from "@/lib/supabase/server";
 import type { BillingStatus, WorkspaceBilling } from "./access";
 import { barionConfig, BarionError, gatewayUrl, paymentState, startPayment } from "./barion";
-import { addressLine, cardOf, chargeAmount, outcomeOf, paidPeriod, renewalDue, startRequest, type BillingDetails, type Interval } from "./barion-model";
+import { addressLine, cardOf, chargeAmount, outcomeOf, paidPeriod, pendingRenewalAction, renewalDue, startRequest, type BillingDetails, type Interval } from "./barion-model";
 
 export type Plan = {
   id: string;
@@ -94,9 +95,14 @@ const PILOT: WorkspaceBilling = {
   details: null,
 };
 
-/** The user's current workspace's billing state. Before the billing columns exist, everyone counts as a pilot. */
+/**
+ * The user's current workspace's billing state. Before the billing columns
+ * exist, everyone counts as a pilot. db(): automations check it too (no
+ * session there), or a cancelled workspace would read as a pilot and keep
+ * spending AI.
+ */
 export async function workspaceBilling(user: CurrentUser): Promise<WorkspaceBilling> {
-  const supabase = await createClient();
+  const supabase = await db();
   const { data, error } = await supabase.from("organizations").select(BILLING_COLUMNS).eq("id", user.organization.id).maybeSingle();
   if (error || !data) {
     if (error) console.error("workspaceBilling failed", error.code ?? error.message);
@@ -302,6 +308,28 @@ async function renewalFailed(admin: SupabaseClient, organizationId: string) {
   }
 }
 
+/** Renewals left pending by earlier runs: settled from Barion's own state, or given up when they never reached it. */
+async function resolvePendingRenewals(admin: SupabaseClient, now: Date, result: { renewed: number; renewFailed: number }) {
+  const { data: pending } = await admin.from("billing_attempts").select("id, organization_id, barion_payment_id, created_at").eq("kind", "renewal").eq("status", "pending").limit(200);
+  for (const a of pending ?? []) {
+    try {
+      const action = pendingRenewalAction({ paymentId: a.barion_payment_id, createdAt: a.created_at }, now);
+      if (action === "check") {
+        const r = await settlePayment(a.barion_payment_id as string);
+        if (r === "succeeded") result.renewed++;
+        else if (r === "failed") result.renewFailed++;
+      } else if (action === "fail" && (await failAttempt(admin, a.id, "No Barion PaymentId: the charge never started"))) {
+        // Rare (the job died between saving the attempt and Barion's answer); worth a look in Barion's dashboard.
+        console.error("orphan renewal attempt failed", a.id);
+        await renewalFailed(admin, a.organization_id);
+        result.renewFailed++;
+      }
+    } catch (e) {
+      console.error("pending renewal check failed", a.id, e instanceof Error ? e.message : e);
+    }
+  }
+}
+
 /**
  * The daily job's part: charges each saved card whose period ends today,
  * tries a failed one again once a day, and closes the subscriptions that were
@@ -318,6 +346,10 @@ export async function renewSubscriptions(admin: SupabaseClient, now: Date): Prom
   const result = { renewed: 0, renewFailed: 0, ended: closed?.length ?? 0 };
   const config = barionConfig();
   if (!config) return result;
+
+  // Earlier runs' charges first: one settled now may renew the workspace, and
+  // one still open keeps its workspace from being charged a second time.
+  await resolvePendingRenewals(admin, now, result);
 
   const { data: orgs, error } = await admin
     .from("organizations")
@@ -346,11 +378,18 @@ export async function renewSubscriptions(admin: SupabaseClient, now: Date): Prom
       now,
     );
     if (!due) continue;
+    // A charge still on its way (e.g. waiting for 3-D Secure) is never doubled.
+    const { count: open } = await admin.from("billing_attempts").select("id", { count: "exact", head: true }).eq("organization_id", o.id).eq("kind", "renewal").eq("status", "pending");
+    if (open) continue;
+    // Claimed: of two overlapping runs, only the one that moves last_charge_at on from what it read charges.
+    const claim = admin.from("organizations").update({ last_charge_at: now.toISOString() }).eq("id", o.id);
+    const { data: claimed } = await (o.last_charge_at ? claim.eq("last_charge_at", o.last_charge_at) : claim.is("last_charge_at", null)).select("id");
+    if (!claimed?.length) continue;
     const interval: Interval = o.billing_interval === "year" ? "year" : "month";
     const { count } = await admin.from("organization_members").select("user_id", { count: "exact", head: true }).eq("organization_id", o.id);
     const seats = Math.max(1, count ?? 1);
     const amount = chargeAmount({ month: plan.priceMonth, year: plan.priceYear }, interval, seats);
-    await admin.from("organizations").update({ last_charge_at: now.toISOString() }).eq("id", o.id);
+    // 23505 here: another run's renewal is pending (one per workspace, see the jobs_hardening migration).
     const { data: attempt } = await admin
       .from("billing_attempts")
       .insert({ organization_id: o.id, kind: "renewal", recurrence_id: o.barion_recurrence_id, billing_interval: interval, seats, amount_huf: amount })

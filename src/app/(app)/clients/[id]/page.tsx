@@ -12,6 +12,7 @@ import { MoreActions } from "@/components/ui/more-actions";
 import { UndoableButton } from "@/components/ui/undoable-button";
 import { PageSuspense } from "@/components/ui/page-suspense";
 import { getCurrentUser } from "@/lib/auth";
+import { budapestToday } from "@/lib/i18n/timezone";
 import { hasTeam } from "@/lib/team/has-team";
 import { recordTitle } from "@/lib/db/titles";
 import { getClientDetail } from "@/lib/db/clients";
@@ -106,7 +107,7 @@ async function ClientContent({ params, searchParams }: PageProps<"/clients/[id]"
       identification={
         client.archivedAt ? null : (
           <>
-            <IdentificationCard clientId={client.id} summary={identifications.get(client.id) ?? null} today={new Date().toISOString().slice(0, 10)} />
+            <IdentificationCard clientId={client.id} summary={identifications.get(client.id) ?? null} today={budapestToday()} />
             <ContractsCard user={user} from="client" id={client.id} />
             <LinkedFilesCard user={user} kind="client" id={client.id} />
           </>

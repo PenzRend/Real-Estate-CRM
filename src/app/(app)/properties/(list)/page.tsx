@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { PropertiesTable, type PropertyFilters } from "@/components/crm/properties-list";
 import { ListSuspense } from "@/components/ui/list-suspense";
+import { pageParam, Pager } from "@/components/ui/pager";
 import { getCurrentUser } from "@/lib/auth";
 import { coverThumbs } from "@/lib/db/media";
 import { countArchivedProperties, LIST_LIMIT, listProperties, type PropertyListFilters } from "@/lib/db/properties";
@@ -47,9 +48,10 @@ function toQuery(f: PropertyFilters): PropertyListFilters {
 }
 
 async function PropertiesContent({ searchParams }: Pick<PageProps<"/properties">, "searchParams">) {
-  const filters = readFilters(await searchParams);
+  const params = await searchParams;
+  const filters = readFilters(params);
   const user = await getCurrentUser();
-  const { properties, total } = await listProperties(user, toQuery(filters));
+  const { properties, total, page } = await listProperties(user, { ...toQuery(filters), page: pageParam(params) });
   const filtered = Object.values(filters).some(Boolean);
   const [archivedCount, covers] = await Promise.all([
     total === 0 && !filtered ? countArchivedProperties(user) : 0,
@@ -60,10 +62,11 @@ async function PropertiesContent({ searchParams }: Pick<PageProps<"/properties">
     <div className="flex flex-col gap-4">
       {total > 0 && (
         <p className="text-sm text-muted" aria-live="polite">
-          {total > LIST_LIMIT ? `${total} ingatlanból az első ${LIST_LIMIT} látható. Szűkítsd a keresést.` : `${total} ingatlan`}
+          {total > LIST_LIMIT ? `${total} ingatlan · ${(page - 1) * LIST_LIMIT + 1}–${Math.min(page * LIST_LIMIT, total)}. látható` : `${total} ingatlan`}
         </p>
       )}
       <PropertiesTable properties={properties} filtered={filtered} archivedCount={archivedCount} covers={covers} />
+      <Pager path="/properties" params={params} page={page} pageSize={LIST_LIMIT} total={total} />
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import "server-only";
 import type { CurrentUser } from "@/lib/auth";
+import { fetchAll } from "@/lib/db/fetch-all";
 import { db } from "@/lib/supabase/db";
 import { decryptToken, encryptToken } from "./crypto";
 import { gmail, GmailError, MailAccessRevoked, refreshAccessToken, revokeToken } from "./google";
@@ -294,14 +295,11 @@ export async function syncMailbox(user: CurrentUser, mailboxId: string): Promise
     let newestChecked = 0;
 
     // 3. Known client addresses in this workspace.
-    const { data: clientRows } = await supabase
-      .from("clients")
-      .select("id, email")
-      .eq("organization_id", user.organization.id)
-      .is("archived_at", null)
-      .not("email", "is", null)
-      .limit(10_000);
-    const clientByEmail = new Map((clientRows ?? []).map((c) => [String(c.email).toLowerCase(), c.id as string]));
+    // Paged: one response stops at 1000 rows, and later clients' mail would go unmatched.
+    const clientRows = await fetchAll<{ id: string; email: string }>((from, to) =>
+      supabase.from("clients").select("id, email").eq("organization_id", user.organization.id).is("archived_at", null).not("email", "is", null).order("id").range(from, to),
+    ).catch(() => []);
+    const clientByEmail = new Map(clientRows.map((c) => [String(c.email).toLowerCase(), c.id]));
     const clientEmails = new Set(clientByEmail.keys());
 
     // 4. Headers first; full content only for relevant messages.

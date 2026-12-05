@@ -64,7 +64,9 @@ export async function GET(request: NextRequest) {
         can_send: canSend,
         can_calendar: canCalendar,
       },
-      { onConflict: "user_id,provider,email_address" },
+      // Scoped to this workspace: the same address connected in another office is never
+      // moved here (the old user/provider/address key still refuses that as a duplicate).
+      { onConflict: "organization_id,user_id,provider,email_address" },
     );
     if (error) {
       console.error("mailbox upsert failed", error.code);

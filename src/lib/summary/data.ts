@@ -2,6 +2,7 @@ import "server-only";
 import type { CurrentUser } from "@/lib/auth";
 import { commission } from "@/lib/deals/logic";
 import { utcToZonedLocal, zonedLocalToUtc } from "@/lib/i18n/timezone";
+import { fetchAll } from "@/lib/db/fetch-all";
 import { db } from "@/lib/supabase/db";
 import { listTeam } from "@/lib/team";
 import { periodOf, type Period, type PeriodKind, type SummaryNumbers } from "./period";
@@ -28,21 +29,31 @@ async function happened(user: CurrentUser, fromDay: string, toDay: string, now: 
   const to = zonedLocalToUtc(`${toDay}T00:00`)!;
   // A viewing counts once it has started; one still ahead today is not "held" yet.
   const viewingsTo = new Date(Math.min(new Date(to).getTime(), now.getTime())).toISOString();
+  // Paged: a response stops at 1000 rows without an error, which would undercount.
   const [clients, talks, viewings, listings, offers, won, tasks] = await Promise.all([
-    supabase.from("clients").select("assigned_to, created_by").eq("organization_id", org).gte("created_at", from).lt("created_at", to).limit(5000),
-    supabase.from("interactions").select("created_by").eq("organization_id", org).in("interaction_type", ["call", "meeting", "email"]).gte("occurred_at", from).lt("occurred_at", to).limit(10000),
-    supabase.from("viewings").select("calendar_user_id, created_by").eq("organization_id", org).neq("status", "cancelled").gte("starts_at", from).lt("starts_at", viewingsTo).limit(5000),
-    supabase.from("properties").select("assigned_to, created_by").eq("organization_id", org).gte("created_at", from).lt("created_at", to).limit(5000),
-    supabase.from("deals").select("assigned_to, created_by").eq("organization_id", org).gte("created_at", from).lt("created_at", to).limit(5000),
-    supabase
-      .from("deals")
-      .select("assigned_to, created_by, agreed_price, commission_percent, commission_amount")
-      .eq("organization_id", org)
-      .eq("status", "won")
-      .gte("closed_at", from)
-      .lt("closed_at", to)
-      .limit(5000),
-    supabase.from("tasks").select("assigned_to, created_by").eq("organization_id", org).eq("status", "completed").gte("completed_at", from).lt("completed_at", to).limit(10000),
+    fetchAll<Row>((f, t) => supabase.from("clients").select("assigned_to, created_by").eq("organization_id", org).gte("created_at", from).lt("created_at", to).order("id").range(f, t)),
+    fetchAll<Row>((f, t) =>
+      supabase.from("interactions").select("created_by").eq("organization_id", org).in("interaction_type", ["call", "meeting", "email"]).gte("occurred_at", from).lt("occurred_at", to).order("id").range(f, t),
+    ),
+    fetchAll<Row>((f, t) =>
+      supabase.from("viewings").select("calendar_user_id, created_by").eq("organization_id", org).neq("status", "cancelled").gte("starts_at", from).lt("starts_at", viewingsTo).order("id").range(f, t),
+    ),
+    fetchAll<Row>((f, t) => supabase.from("properties").select("assigned_to, created_by").eq("organization_id", org).gte("created_at", from).lt("created_at", to).order("id").range(f, t)),
+    fetchAll<Row>((f, t) => supabase.from("deals").select("assigned_to, created_by").eq("organization_id", org).gte("created_at", from).lt("created_at", to).order("id").range(f, t)),
+    fetchAll<Row>((f, t) =>
+      supabase
+        .from("deals")
+        .select("assigned_to, created_by, agreed_price, commission_percent, commission_amount")
+        .eq("organization_id", org)
+        .eq("status", "won")
+        .gte("closed_at", from)
+        .lt("closed_at", to)
+        .order("id")
+        .range(f, t),
+    ),
+    fetchAll<Row>((f, t) =>
+      supabase.from("tasks").select("assigned_to, created_by").eq("organization_id", org).eq("status", "completed").gte("completed_at", from).lt("completed_at", to).order("id").range(f, t),
+    ),
   ]);
   const per = new Map<string, SummaryNumbers>();
   const add = (person: string | null, key: keyof SummaryNumbers, by = 1) => {
@@ -51,12 +62,12 @@ async function happened(user: CurrentUser, fromDay: string, toDay: string, now: 
     n[key] += by;
     per.set(id, n);
   };
-  for (const r of (clients.data ?? []) as Row[]) add(who(r, "assigned_to", "created_by"), "newClients");
-  for (const r of (talks.data ?? []) as Row[]) add(who(r, "created_by"), "conversations");
-  for (const r of (viewings.data ?? []) as Row[]) add(who(r, "calendar_user_id", "created_by"), "viewings");
-  for (const r of (listings.data ?? []) as Row[]) add(who(r, "assigned_to", "created_by"), "newListings");
-  for (const r of (offers.data ?? []) as Row[]) add(who(r, "assigned_to", "created_by"), "offers");
-  for (const r of (won.data ?? []) as Row[]) {
+  for (const r of clients) add(who(r, "assigned_to", "created_by"), "newClients");
+  for (const r of talks) add(who(r, "created_by"), "conversations");
+  for (const r of viewings) add(who(r, "calendar_user_id", "created_by"), "viewings");
+  for (const r of listings) add(who(r, "assigned_to", "created_by"), "newListings");
+  for (const r of offers) add(who(r, "assigned_to", "created_by"), "offers");
+  for (const r of won) {
     const person = who(r, "assigned_to", "created_by");
     add(person, "dealsWon");
     const c = commission({
@@ -66,7 +77,7 @@ async function happened(user: CurrentUser, fromDay: string, toDay: string, now: 
     });
     if (c) add(person, "commission", c);
   }
-  for (const r of (tasks.data ?? []) as Row[]) add(who(r, "assigned_to", "created_by"), "tasksDone");
+  for (const r of tasks) add(who(r, "assigned_to", "created_by"), "tasksDone");
   return per;
 }
 

@@ -43,6 +43,22 @@ export function utcToZonedLocal(iso: string | null | undefined, timeZone = DEFAU
   return new Date(instant.getTime() + zoneOffset(instant, timeZone)).toISOString().slice(0, 16);
 }
 
+/**
+ * Today's calendar day in `timeZone` as "2026-10-30". Not toISOString(): that is
+ * the UTC day, a day behind between midnight and 01:00/02:00 in Budapest.
+ */
+export function budapestToday(now: Date = new Date(), timeZone = DEFAULT_TIMEZONE): string {
+  return utcToZonedLocal(now.toISOString(), timeZone).slice(0, 10);
+}
+
+/** End of a calendar day ("2026-10-30") in `timeZone`: the next day's midnight, as a UTC ISO string. */
+export function endOfZonedDay(day: string, timeZone = DEFAULT_TIMEZONE): string | null {
+  const d = new Date(`${day}T00:00:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(d.getTime())) return null;
+  d.setUTCDate(d.getUTCDate() + 1);
+  return zonedLocalToUtc(`${d.toISOString().slice(0, 10)}T00:00`, timeZone);
+}
+
 /** Start of the given calendar day in `timeZone`, as a UTC instant. */
 export function startOfZonedDay(instant: Date, timeZone = DEFAULT_TIMEZONE, addDays = 0): Date {
   const local = utcToZonedLocal(instant.toISOString(), timeZone).slice(0, 10);

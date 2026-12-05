@@ -4,7 +4,7 @@ import { Link2, Loader2, Sparkles, X } from "lucide-react";
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { linkDocumentAction, unlinkDocumentAction } from "@/app/(app)/(dokumentumok)/documents/actions";
-import { toast } from "@/components/ui/toaster";
+import { failedToast, toast } from "@/components/ui/toaster";
 import { actionFailed } from "@/lib/action-failed";
 import type { DocLink } from "@/lib/office-docs/links";
 import { RecordSearch, recordIcons } from "./record-search";
@@ -28,7 +28,7 @@ export function DocLinks({ documentId, links, canEdit }: { documentId: string; l
             {canEdit && (
               <button
                 type="button"
-                onClick={() => start(() => unlinkDocumentAction(l.linkId).catch(actionFailed).then(() => undefined))}
+                onClick={() => start(() => unlinkDocumentAction(l.linkId).catch(actionFailed).then(failedToast))}
                 className="grid size-4 place-items-center rounded-full text-subtle hover:bg-background hover:text-danger"
                 aria-label={`${l.title} leválasztása`}
               >

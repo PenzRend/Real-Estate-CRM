@@ -8,6 +8,16 @@ import { AiError, callChatCompletions, readJson } from "./extract";
 export type StructuredResult<T> = { data: T; model: string; inputTokens: number | null; outputTokens: number | null };
 
 /**
+ * A provider error's code for the log, never its text: error bodies can echo
+ * the prompt, which holds client data.
+ */
+async function errorCode(res: Response) {
+  const body = (await res.json().catch(() => null)) as { error?: { code?: unknown; type?: unknown } } | null;
+  const code = body?.error?.code ?? body?.error?.type;
+  return typeof code === "string" || typeof code === "number" ? String(code).replace(/[^\w.-]/g, "").slice(0, 60) : "";
+}
+
+/**
  * One model call that must return an object matching `schema`, on whichever
  * provider is configured. Errors become AiError with a Hungarian message.
  */
@@ -53,7 +63,7 @@ export async function structuredCall<S extends z.ZodType>(
   );
   // Providers without strict JSON-schema support: plain JSON mode with the schema in the instructions.
   if (res.status === 400) {
-    console.error("ai 400 (strict schema)", (await res.text()).slice(0, 300));
+    console.error("ai 400 (strict schema)", await errorCode(res));
     res = await callChatCompletions(
       config,
       [
@@ -65,11 +75,11 @@ export async function structuredCall<S extends z.ZodType>(
     );
   }
   if (res.status === 429) {
-    console.error("ai 429", (await res.text()).slice(0, 300));
+    console.error("ai 429", await errorCode(res));
     throw new AiError("rate limit", "Az AI-szolgáltatás most túlterhelt. Próbáld újra egy perc múlva.");
   }
   if (!res.ok) {
-    console.error(`ai ${res.status}`, (await res.text()).slice(0, 300));
+    console.error(`ai ${res.status}`, await errorCode(res));
     throw new AiError(`provider ${res.status}`, opts.failMessage);
   }
   const body = (await readJson(res)) as { choices?: { message?: { content?: string } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number }; model?: string };

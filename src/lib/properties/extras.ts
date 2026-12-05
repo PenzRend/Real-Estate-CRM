@@ -11,18 +11,43 @@ export const EXTRAS = [
   { key: "heating", label: "Fűtés", kind: "text", placeholder: "Pl. gáz (cirkó), távfűtés, hőszivattyú" },
   { key: "orientation", label: "Tájolás", kind: "text", placeholder: "Pl. délnyugati" },
   { key: "view", label: "Kilátás", kind: "text", placeholder: "Pl. utcai, panorámás, kertre néző" },
-  { key: "year_built", label: "Építés éve", kind: "number", placeholder: "Pl. 1905" },
+  { key: "year_built", label: "Építés éve", kind: "number", placeholder: "Pl. 1905", min: 1500, maxYearsAhead: 5 },
   { key: "common_cost_huf", label: "Közös költség (Ft/hó)", kind: "number", placeholder: "Pl. 45 000" },
-] as const satisfies readonly { key: string; label: string; kind: ExtraKind; placeholder?: string }[];
+] as const satisfies readonly { key: string; label: string; kind: ExtraKind; placeholder?: string; min?: number; maxYearsAhead?: number }[];
 
 export type ExtraKey = (typeof EXTRAS)[number]["key"];
 export type Extras = Partial<Record<ExtraKey, boolean | string | number>>;
+export type ExtraFieldName = `extra_${ExtraKey}`;
 
 /** Form field name for an extra. */
-export const extraField = (key: ExtraKey) => `extra_${key}`;
+export const extraField = <K extends ExtraKey>(key: K) => `extra_${key}` as `extra_${K}`;
+
+const toNumber = (v: string) => Number(v.replace(/[\s ]/g, "").replace(",", "."));
+
+/** The allowed range of a number extra (year built: 1500 … five years from now). */
+function numberRange(e: (typeof EXTRAS)[number], now: Date) {
+  const min = "min" in e ? e.min : 0;
+  const max = "maxYearsAhead" in e ? now.getFullYear() + e.maxYearsAhead : 1e9 - 1;
+  return { min, max };
+}
+
+/** Typed numbers that aren't numbers or are out of range, as form errors (the form shows them; imports just drop such values). */
+export function extrasErrors(get: (name: string) => unknown, now = new Date()): Partial<Record<ExtraFieldName, string>> {
+  const errors: Partial<Record<ExtraFieldName, string>> = {};
+  for (const e of EXTRAS) {
+    if (e.kind !== "number") continue;
+    const raw = get(extraField(e.key));
+    if (typeof raw !== "string" || !raw.trim()) continue;
+    const n = toNumber(raw.trim());
+    const { min, max } = numberRange(e, now);
+    if (!Number.isFinite(n)) errors[extraField(e.key)] = "Számot adj meg.";
+    else if (n < min || n > max) errors[extraField(e.key)] = `${min} és ${max} között lehet.`;
+  }
+  return errors;
+}
 
 /** Form strings → stored values; empty and invalid entries are left out. */
-export function parseExtras(get: (name: string) => unknown): Extras {
+export function parseExtras(get: (name: string) => unknown, now = new Date()): Extras {
   const out: Extras = {};
   for (const e of EXTRAS) {
     const raw = get(extraField(e.key));
@@ -31,8 +56,9 @@ export function parseExtras(get: (name: string) => unknown): Extras {
     if (e.kind === "flag") {
       if (v === "true" || v === "false") out[e.key] = v === "true";
     } else if (e.kind === "number") {
-      const n = Number(v.replace(/[\s ]/g, "").replace(",", "."));
-      if (Number.isFinite(n) && n >= 0 && n < 1e9) out[e.key] = Math.round(n);
+      const n = toNumber(v);
+      const { min, max } = numberRange(e, now);
+      if (Number.isFinite(n) && n >= min && n <= max) out[e.key] = Math.round(n);
     } else {
       out[e.key] = v.slice(0, 100);
     }

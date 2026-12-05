@@ -1,7 +1,8 @@
 import "server-only";
 import { randomInt } from "node:crypto";
-import type { CurrentUser } from "@/lib/auth";
+import { getCurrentUser, type CurrentUser } from "@/lib/auth";
 import { dayStart, monthStart } from "@/lib/ai/usage";
+import { fetchAll } from "@/lib/db/fetch-all";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 // The platform admin: whoever runs the pilot, named by address in ADMIN_EMAILS
@@ -11,6 +12,15 @@ import { createAdminClient } from "@/lib/supabase/admin";
 export function isPlatformAdmin(user: CurrentUser) {
   const list = (process.env.ADMIN_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
   return list.includes(user.email.toLowerCase());
+}
+
+/**
+ * The service client, for the platform admin only (null for anyone else). Each
+ * reader below asks for it here rather than trusting the admin page's
+ * notFound(): it sees every workspace, so a new caller must not skip the check.
+ */
+async function platformAdminClient() {
+  return isPlatformAdmin(await getCurrentUser()) ? createAdminClient() : null;
 }
 
 export type SignupCode = {
@@ -124,7 +134,7 @@ export const newSignupCode = () => `${part()}-${part()}`;
  * refuses it (a wrong or deleted key; background jobs fail the same way).
  */
 export async function serviceKeyStatus(): Promise<"ok" | "missing" | "invalid"> {
-  const admin = createAdminClient();
+  const admin = await platformAdminClient();
   if (!admin) return "missing";
   const { error, status } = await admin.from("organizations").select("id", { head: true, count: "exact" });
   if (!error) return "ok";
@@ -140,7 +150,7 @@ async function emailsById(admin: NonNullable<ReturnType<typeof createAdminClient
 }
 
 export async function listSignupCodes(): Promise<SignupCode[]> {
-  const admin = createAdminClient();
+  const admin = await platformAdminClient();
   if (!admin) return [];
   const { data } = await admin
     .from("signup_codes")
@@ -165,7 +175,7 @@ export async function listSignupCodes(): Promise<SignupCode[]> {
 
 /** Every workspace with its size, activity and this month's AI use, busiest first. */
 export async function listWorkspaceUsage(): Promise<WorkspaceUsage[]> {
-  const admin = createAdminClient();
+  const admin = await platformAdminClient();
   if (!admin) return [];
   const [{ data, error }, todays] = await Promise.all([
     admin.rpc("admin_workspaces", { p_since: monthStart() }),
@@ -206,7 +216,7 @@ export async function listWorkspaceUsage(): Promise<WorkspaceUsage[]> {
 }
 
 export async function getOverview(): Promise<Overview | null> {
-  const admin = createAdminClient();
+  const admin = await platformAdminClient();
   if (!admin) return null;
   const { data, error } = await admin.rpc("admin_overview", { p_since: monthStart() });
   if (error) console.error("admin_overview failed", error.code ?? error.message);
@@ -214,7 +224,7 @@ export async function getOverview(): Promise<Overview | null> {
 }
 
 export async function getDaily(days = 30): Promise<DailyRow[]> {
-  const admin = createAdminClient();
+  const admin = await platformAdminClient();
   if (!admin) return [];
   const { data, error } = await admin.rpc("admin_daily", { p_days: days });
   if (error) console.error("admin_daily failed", error.code ?? error.message);
@@ -223,7 +233,7 @@ export async function getDaily(days = 30): Promise<DailyRow[]> {
 
 /** Every account, most recently seen first. */
 export async function listUsers(): Promise<AdminUser[]> {
-  const admin = createAdminClient();
+  const admin = await platformAdminClient();
   if (!admin) return [];
   const { data, error } = await admin.rpc("admin_users", { p_since: monthStart() });
   if (error) console.error("admin_users failed", error.code ?? error.message);
@@ -256,7 +266,7 @@ export async function listUsers(): Promise<AdminUser[]> {
 }
 
 export async function getAiBreakdown(): Promise<AiBreakdownRow[]> {
-  const admin = createAdminClient();
+  const admin = await platformAdminClient();
   if (!admin) return [];
   const { data, error } = await admin.rpc("admin_ai_breakdown", { p_since: monthStart() });
   if (error) console.error("admin_ai_breakdown failed", error.code ?? error.message);
@@ -272,7 +282,7 @@ export async function getAiBreakdown(): Promise<AiBreakdownRow[]> {
 }
 
 export async function getSystemStatus(): Promise<SystemStatus | null> {
-  const admin = createAdminClient();
+  const admin = await platformAdminClient();
   if (!admin) return null;
   const { data, error } = await admin.rpc("admin_system");
   if (error) console.error("admin_system failed", error.code ?? error.message);
@@ -299,7 +309,7 @@ export async function getSystemStatus(): Promise<SystemStatus | null> {
 }
 
 export async function listFeedback(): Promise<FeedbackItem[]> {
-  const admin = createAdminClient();
+  const admin = await platformAdminClient();
   if (!admin) return [];
   const { data } = await admin
     .from("product_feedback")
@@ -336,7 +346,7 @@ export type WorkspaceBillingRow = {
 
 /** Every workspace's billing state, newest first. Empty before the billing migration. */
 export async function listWorkspaceBilling(): Promise<WorkspaceBillingRow[]> {
-  const admin = createAdminClient();
+  const admin = await platformAdminClient();
   if (!admin) return [];
   const { data, error } = await admin
     .from("organizations")
@@ -384,7 +394,7 @@ export type Payment = {
 
 /** Payments (Barion, earlier Stripe), newest first, with what the Hungarian invoice needs. */
 export async function listPayments(): Promise<Payment[]> {
-  const admin = createAdminClient();
+  const admin = await platformAdminClient();
   if (!admin) return [];
   const { data, error } = await admin
     .from("payments")
@@ -449,7 +459,7 @@ export function configStatus() {
 
 /** The business's own expenses, newest first. Empty before the expenses migration. */
 export async function listExpenses(): Promise<import("@/lib/finance").Expense[]> {
-  const admin = createAdminClient();
+  const admin = await platformAdminClient();
   if (!admin) return [];
   const { data, error } = await admin.from("expenses").select("id, spent_on, category, description, amount_huf, monthly, ends_on").order("spent_on", { ascending: false }).limit(1000);
   if (error) {
@@ -469,12 +479,16 @@ export async function listExpenses(): Promise<import("@/lib/finance").Expense[]>
 
 /** Every payment's amount and date, for the totals (the Előfizetések list shows the latest 300 in full). */
 export async function listIncome(): Promise<import("@/lib/finance").Income[]> {
-  const admin = createAdminClient();
+  const admin = await platformAdminClient();
   if (!admin) return [];
-  const { data, error } = await admin.from("payments").select("amount_huf, paid_at").order("paid_at", { ascending: false }).limit(10000);
-  if (error) {
-    console.error("listIncome failed", error.code ?? error.message);
+  // Paged: a response stops at 1000 rows without an error, which would undercount.
+  try {
+    const rows = await fetchAll<{ amount_huf: number | string; paid_at: string }>((from, to) =>
+      admin.from("payments").select("amount_huf, paid_at").order("paid_at", { ascending: false }).order("id").range(from, to),
+    );
+    return rows.map((r) => ({ amount: Number(r.amount_huf), paidAt: r.paid_at }));
+  } catch (e) {
+    console.error("listIncome failed", (e as Error).message);
     return [];
   }
-  return (data ?? []).map((r) => ({ amount: Number(r.amount_huf), paidAt: r.paid_at }));
 }

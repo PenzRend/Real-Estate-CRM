@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { ClientsTable, type ClientFilters } from "@/components/crm/clients-list";
 import { ListSuspense } from "@/components/ui/list-suspense";
+import { pageParam, Pager } from "@/components/ui/pager";
 import { getCurrentUser } from "@/lib/auth";
 import { countArchivedClients, LIST_LIMIT, listClients, type ClientListFilters } from "@/lib/db/clients";
 import { parseHungarianNumber } from "@/lib/validation/client";
@@ -46,7 +47,7 @@ async function ClientsContent({ searchParams }: Pick<PageProps<"/clients">, "sea
   const now = new Date();
   // The board had a "?view=board" address on this page for a short while.
   if (params.view === "board") redirect("/clients/pipeline");
-  const { clients, total } = await listClients(user, { ...toQuery(filters), assignedTo: filters.mine === "1" ? user.id : undefined }, now);
+  const { clients, total, page } = await listClients(user, { ...toQuery(filters), assignedTo: filters.mine === "1" ? user.id : undefined, page: pageParam(params) }, now);
   const filtered = Object.values(filters).some(Boolean);
   const archivedCount = total === 0 && !filtered ? await countArchivedClients(user) : 0;
 
@@ -59,10 +60,11 @@ async function ClientsContent({ searchParams }: Pick<PageProps<"/clients">, "sea
       )}
       {total > 0 && (
         <p className="text-sm text-muted" aria-live="polite">
-          {total > LIST_LIMIT ? `${total} ügyfélből az első ${LIST_LIMIT} látható. Szűkítsd a keresést.` : `${total} ügyfél`}
+          {total > LIST_LIMIT ? `${total} ügyfél · ${(page - 1) * LIST_LIMIT + 1}–${Math.min(page * LIST_LIMIT, total)}. látható` : `${total} ügyfél`}
         </p>
       )}
       <ClientsTable clients={clients} filtered={filtered} now={now} archivedCount={archivedCount} />
+      <Pager path="/clients" params={params} page={page} pageSize={LIST_LIMIT} total={total} />
     </div>
   );
 }

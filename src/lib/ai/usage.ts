@@ -1,13 +1,19 @@
 import "server-only";
 import { refresh } from "next/cache";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CurrentUser } from "@/lib/auth";
 import { startOfZonedDay, utcToZonedLocal, zonedLocalToUtc } from "@/lib/i18n/timezone";
 import { hasAccess } from "@/lib/billing/access";
 import { workspaceBilling } from "@/lib/billing/data";
-import { createClient } from "@/lib/supabase/server";
+import { db } from "@/lib/supabase/db";
+import { limitReason } from "./limits";
 
 // Per-user limit on bursts of expensive AI calls, enforced on the server.
 const PER_HOUR = 60;
+
+// db(), not the cookie client: automations (the cron's emails) run AI with no
+// session, as the admin client. RLS doesn't apply there, so every query here
+// names the workspace itself.
 
 const parseLimit = (v: string | undefined) => {
   const n = Number.parseInt(v ?? "", 10);
@@ -44,19 +50,26 @@ export function dayStart(now = new Date()) {
 
 export type AiUsage = { today: number; dailyLimit: number; month: number; monthlyLimit: number | null };
 
-/** Today's and this month's AI calls of the user's workspace, with its caps. */
+/** The workspace's AI units since `since` (lib/ai/limits.ts); a plain call count before ai_units() exists. */
+async function unitsSince(supabase: SupabaseClient, organizationId: string, since: string): Promise<number> {
+  const { data, error } = await supabase.rpc("ai_units", { p_org: organizationId, p_since: since });
+  if (!error && data != null) return Number(data) || 0;
+  const { count } = await supabase
+    .from("ai_processing_logs")
+    .select("id", { count: "exact", head: true })
+    .eq("organization_id", organizationId)
+    .neq("status", "rejected")
+    .gte("created_at", since);
+  return count ?? 0;
+}
+
+/** Today's and this month's AI use of the user's workspace, with its caps. */
 export async function aiUsage(user: CurrentUser): Promise<AiUsage> {
-  const supabase = await createClient();
-  const count = (since: string) =>
-    supabase
-      .from("ai_processing_logs")
-      .select("id", { count: "exact", head: true })
-      .eq("organization_id", user.organization.id)
-      .neq("status", "rejected")
-      .gte("created_at", since);
+  const supabase = await db();
+  const org = user.organization.id;
   // "*": the billing columns may not exist yet on an older database.
-  const [today, month, org] = await Promise.all([count(dayStart()), count(monthStart()), supabase.from("organizations").select("*").eq("id", user.organization.id).maybeSingle()]);
-  const own = org.data as { ai_daily_limit: number | null; ai_monthly_limit: number | null; billing_status?: string; plan_id?: string | null; seats?: number | null } | null;
+  const [today, month, row] = await Promise.all([unitsSince(supabase, org, dayStart()), unitsSince(supabase, org, monthStart()), supabase.from("organizations").select("*").eq("id", org).maybeSingle()]);
+  const own = row.data as { ai_daily_limit: number | null; ai_monthly_limit: number | null; billing_status?: string; plan_id?: string | null; seats?: number | null } | null;
   // A paying workspace gets its plan's caps times its seats; pilots and trials the server defaults.
   let planDaily: number | null = null;
   let planMonthly: number | null = null;
@@ -70,32 +83,53 @@ export async function aiUsage(user: CurrentUser): Promise<AiUsage> {
     }
   }
   return {
-    today: today.count ?? 0,
+    today,
     dailyLimit: own?.ai_daily_limit ?? planDaily ?? defaultDailyLimit(),
-    month: month.count ?? 0,
+    month,
     monthlyLimit: own?.ai_monthly_limit ?? (planDaily !== null ? planMonthly : defaultMonthlyLimit()),
   };
 }
 
-/** Returns a Hungarian message when the user is over the limit, otherwise null. */
+const LIMIT_MESSAGES = {
+  month: "Elfogyott a munkaterület havi AI-kerete. A hónap elején újraindul; ha előbb kell, írj nekünk a Visszajelzés gombbal.",
+  day: "Elfogyott a munkaterület mai AI-kerete. Éjfélkor újraindul.",
+  hour: "Elérted az óránkénti AI-keretet. Próbáld újra egy kicsit később.",
+} as const;
+
+/** How long a reservation waits for its call's result before logAiUsage stops matching it. */
+const RESERVATION_MINUTES = 30;
+
+/**
+ * Returns a Hungarian message when the user is over the limit, otherwise null.
+ * On null the call is already counted (a "pending" log row), so parallel
+ * calls can't all slip under the cap; logAiUsage fills in its outcome and
+ * tokens. A reservation never finished still counts as one call.
+ */
 export async function aiLimitMessage(user: CurrentUser): Promise<string | null> {
-  const supabase = await createClient();
-  const hourAgo = new Date(Date.now() - 3600_000).toISOString();
-  const [hour, usage, billing] = await Promise.all([
-    supabase.from("ai_processing_logs").select("id", { count: "exact", head: true }).eq("user_id", user.id).gte("created_at", hourAgo),
-    aiUsage(user),
-    workspaceBilling(user),
-  ]);
+  const billing = await workspaceBilling(user);
   if (!hasAccess(billing)) return "Az AI-funkciókhoz aktív előfizetés kell. Az Előfizetés oldalon tudod rendezni.";
-  if (usage.monthlyLimit !== null && usage.month >= usage.monthlyLimit) {
-    return "Elfogyott a munkaterület havi AI-kerete. A hónap elején újraindul; ha előbb kell, írj nekünk a Visszajelzés gombbal.";
-  }
-  if (usage.today >= usage.dailyLimit) return "Elfogyott a munkaterület mai AI-kerete. Éjfélkor újraindul.";
-  if ((hour.count ?? 0) >= PER_HOUR) return "Elérted az óránkénti AI-keretet. Próbáld újra egy kicsit később.";
-  return null;
+  const supabase = await db();
+  // Counted first, checked after: two calls racing both see each other, so at worst both are refused, never both let over.
+  const { data: reserved } = await supabase
+    .from("ai_processing_logs")
+    .insert({ organization_id: user.organization.id, user_id: user.id, operation_type: "assistant", status: "pending" })
+    .select("id")
+    .maybeSingle();
+  const hourAgo = new Date(Date.now() - 3600_000).toISOString();
+  const [hour, usage] = await Promise.all([
+    supabase.from("ai_processing_logs").select("id", { count: "exact", head: true }).eq("user_id", user.id).neq("status", "rejected").gte("created_at", hourAgo),
+    aiUsage(user),
+  ]);
+  const reason = limitReason({ hour: hour.count ?? 0, today: usage.today, month: usage.month, dailyLimit: usage.dailyLimit, monthlyLimit: usage.monthlyLimit, perHour: PER_HOUR, includesThisCall: !!reserved });
+  if (!reason) return null;
+  if (reserved) await supabase.from("ai_processing_logs").update({ status: "rejected" }).eq("id", reserved.id).eq("status", "pending");
+  return LIMIT_MESSAGES[reason];
 }
 
-/** Records that an AI call happened. Metadata only, never the note content. */
+/**
+ * Records how an AI call went. Metadata only, never the note content. It
+ * finishes the call's reservation from aiLimitMessage when there is one.
+ */
 export async function logAiUsage(
   user: CurrentUser,
   entry: {
@@ -107,16 +141,34 @@ export async function logAiUsage(
     operation?: "extract_interaction" | "assistant" | "next_actions";
   },
 ) {
-  const supabase = await createClient();
-  const { error } = await supabase.from("ai_processing_logs").insert({
-    organization_id: user.organization.id,
-    user_id: user.id,
+  const supabase = await db();
+  const row = {
     operation_type: entry.operation ?? "extract_interaction",
     status: entry.status,
     model: entry.model ?? null,
     input_tokens: entry.inputTokens ?? null,
     output_tokens: entry.outputTokens ?? null,
-  });
+  };
+  let error: { code?: string } | null = null;
+  let finished = false;
+  if (entry.status !== "rejected") {
+    // Parallel calls' reservations are interchangeable: any of the user's open ones will do.
+    const { data: open } = await supabase
+      .from("ai_processing_logs")
+      .select("id")
+      .eq("organization_id", user.organization.id)
+      .eq("user_id", user.id)
+      .eq("status", "pending")
+      .gte("created_at", new Date(Date.now() - RESERVATION_MINUTES * 60_000).toISOString())
+      .order("created_at")
+      .limit(1);
+    if (open?.[0]) {
+      const r = await supabase.from("ai_processing_logs").update(row).eq("id", open[0].id).eq("status", "pending").select("id");
+      error = r.error;
+      finished = !r.error && !!r.data?.length;
+    }
+  }
+  if (!finished) ({ error } = await supabase.from("ai_processing_logs").insert({ ...row, organization_id: user.organization.id, user_id: user.id }));
   if (error) console.error("logAiUsage failed", error.code);
   // The menu's AI allowance shows the new count without a reload (on an
   // installed iPhone app there is no reload button). Only a Server Action can

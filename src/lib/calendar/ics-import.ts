@@ -12,6 +12,14 @@ type Time = InstanceType<typeof ICAL.Time>;
 
 const MAX_OCCURRENCES = 1000; // per repeating event, while walking up to the range
 const MAX_EVENTS = 2000;
+// Across a whole feed (one link, or all of one CalDAV calendar's documents):
+// the expansion runs on every calendar view, so a big feed must not stall the server.
+const MAX_FEED_OCCURRENCES = 20_000;
+const MAX_VEVENTS = 10_000;
+
+/** How much recurrence walking one feed may still do; share it across the documents of one calendar. */
+export type IcsBudget = { occurrences: number; vevents: number };
+export const icsBudget = (): IcsBudget => ({ occurrences: MAX_FEED_OCCURRENCES, vevents: MAX_VEVENTS });
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -43,7 +51,7 @@ function clean(text: unknown, max: number) {
 }
 
 /** The events of an iCal document that overlap [from, to). Throws on a document that isn't iCal. */
-export function eventsInRange(ics: string, from: Date, to: Date): ImportedEvent[] {
+export function eventsInRange(ics: string, from: Date, to: Date, budget: IcsBudget = icsBudget()): ImportedEvent[] {
   const root = new ICAL.Component(ICAL.parse(ics));
   for (const tz of root.getAllSubcomponents("vtimezone")) {
     try {
@@ -53,7 +61,9 @@ export function eventsInRange(ics: string, from: Date, to: Date): ImportedEvent[
     }
   }
 
-  const vevents = root.getAllSubcomponents("vevent");
+  // Events past the cap are skipped rather than failing the whole calendar.
+  const vevents = root.getAllSubcomponents("vevent").slice(0, Math.max(0, budget.vevents));
+  budget.vevents -= vevents.length;
   // Changed or moved single occurrences of a repeating event (RECURRENCE-ID).
   const exceptions = new Map<string, InstanceType<typeof ICAL.Component>[]>();
   for (const v of vevents) {
@@ -91,7 +101,8 @@ export function eventsInRange(ics: string, from: Date, to: Date): ImportedEvent[
       continue;
     }
     const it = event.iterator();
-    for (let i = 0; i < MAX_OCCURRENCES; i++) {
+    for (let i = 0; i < MAX_OCCURRENCES && budget.occurrences > 0; i++) {
+      budget.occurrences--;
       const next = it.next();
       if (!next) break;
       const occurrence = event.getOccurrenceDetails(next);

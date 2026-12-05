@@ -11,7 +11,7 @@ import { DealOutcome, OffersList, PartiesList, StageBar } from "@/components/dea
 import { NextStepCard } from "@/components/deals/next-step-card";
 import { listDrafts } from "@/lib/contracts/data";
 import { nextStep } from "@/lib/deals/next-step";
-import { utcToZonedLocal } from "@/lib/i18n/timezone";
+import { budapestToday, utcToZonedLocal } from "@/lib/i18n/timezone";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardHeader } from "@/components/ui/card";
 import { PageSuspense } from "@/components/ui/page-suspense";
@@ -61,7 +61,7 @@ async function DealContent({ params }: Pick<PageProps<"/deals/[id]">, "params">)
   if (!deal) notFound();
   // Pmt.: buyer and seller are identified before the deal goes ahead.
   const idents = await identificationSummaries(user, [deal.buyer_client_id, deal.seller_client_id].filter((x): x is string => Boolean(x)));
-  const today = new Date().toISOString().slice(0, 10);
+  const today = budapestToday();
   const unidentified = [deal.buyer, deal.seller].filter((p): p is NonNullable<typeof p> => Boolean(p)).filter((p) => identificationStatus(idents.get(p.id) ?? null, today).state !== "ok");
   const open = deal.status === "open";
   const clientOptions = [{ value: "", label: "Nincs megadva" }, ...clients.map((c) => ({ value: c.id, label: c.name }))];

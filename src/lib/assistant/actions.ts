@@ -1,4 +1,5 @@
 import "server-only";
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes, randomUUID } from "node:crypto";
 import { after } from "next/server";
 import { z } from "zod";
 import type { CurrentUser } from "@/lib/auth";
@@ -12,7 +13,7 @@ import { ensureShare } from "@/lib/shares/data";
 import { propertyStatusLabels } from "@/lib/i18n/labels";
 import { DEAL_STAGES, stageLabels, type DealStage } from "@/lib/deals/logic";
 import { zonedLocalToUtc } from "@/lib/i18n/timezone";
-import { decryptToken, encryptToken, isMailCryptoConfigured } from "@/lib/mail/crypto";
+import { isMailCryptoConfigured } from "@/lib/mail/crypto";
 import { sendNewEmail } from "@/lib/mail/send";
 import { spokenAddress, withListingLink } from "./address";
 import { createClient } from "@/lib/supabase/server";
@@ -181,7 +182,7 @@ export const actionSchemas = {
 export type ActionName = keyof typeof actionSchemas;
 
 export const actionDescriptions: Record<ActionName, string> = {
-  search_deals: "Find deals (ügyletek) by buyer, seller or listing: stage, agreed price, deposit and dates. Needed before create_contract or move_deal for a deal.",
+  search_deals: "Find deals (ügyletek) by buyer, seller or listing: stage, agreed price, deposit, dates and the agent's commission (jutalék: percent, amount, paid date). Use for 'mennyi a jutalékom'. Needed before create_contract or move_deal for a deal.",
   create_task: "DOES IT: creates a task for the agent (optionally for a client or listing).",
   add_note: "DOES IT: logs a call, meeting, email or note on a client's timeline (like 'Rögzítés'), optionally with the next follow-up day.",
   set_follow_up: "DOES IT: sets when to contact a client next.",
@@ -231,40 +232,98 @@ const sealedSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("move_viewing"), args: actionSchemas.move_viewing }),
   z.object({ type: z.literal("cancel_viewing"), args: actionSchemas.cancel_viewing }),
 ]);
-type Sealed = z.infer<typeof sealedSchema> & { user: string; org: string; exp: number };
+type Step = z.infer<typeof sealedSchema>;
+type Sealed = Step & { user: string; org: string; exp: number; nonce: string };
+type StepResult = { ok: true; message: string; href: string | null } | { ok: false; error: string };
 
-function seal(user: CurrentUser, step: z.infer<typeof sealedSchema>, now: Date) {
-  const payload: Sealed = { ...step, user: user.id, org: user.organization.id, exp: now.getTime() + 2 * 3600_000 };
-  return encryptToken(JSON.stringify(payload));
+const CONFIRM_TTL_MS = 30 * 60_000;
+const EXPIRED = "Ez a jóváhagyás már nem érvényes. Kérd újra az asszisztenstől.";
+
+// Its own key, derived from MAIL_TOKEN_KEY: a confirmation can never be read
+// as a stored mail credential (or forged from one), and the reverse.
+function confirmKey() {
+  const raw = Buffer.from(process.env.MAIL_TOKEN_KEY ?? "", "base64");
+  if (raw.length !== 32) throw new Error("MAIL_TOKEN_KEY must be 32 bytes, base64-encoded");
+  return Buffer.from(hkdfSync("sha256", raw, Buffer.alloc(0), "flavio/assistant-confirmation/v1", 32));
 }
 
-/** The agent pressed "Jóváhagyás": run the prepared step, if it is theirs and still fresh. */
-export async function runConfirmation(user: CurrentUser, token: string, now: Date): Promise<{ ok: true; message: string; href: string | null } | { ok: false; error: string }> {
+/** "c1.<iv>.<tag>.<ciphertext>": AES-256-GCM, base64url. */
+function seal(user: CurrentUser, step: Step, now: Date) {
+  const payload: Sealed = { ...step, user: user.id, org: user.organization.id, exp: now.getTime() + CONFIRM_TTL_MS, nonce: randomUUID() };
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", confirmKey(), iv);
+  const data = Buffer.concat([cipher.update(JSON.stringify(payload), "utf8"), cipher.final()]);
+  return ["c1", iv.toString("base64url"), cipher.getAuthTag().toString("base64url"), data.toString("base64url")].join(".");
+}
+
+function unseal(token: string): Sealed {
+  const [version, iv, tag, data] = token.split(".");
+  if (version !== "c1" || !iv || !tag || !data) throw new Error("Unknown confirmation format");
+  const decipher = createDecipheriv("aes-256-gcm", confirmKey(), Buffer.from(iv, "base64url"));
+  decipher.setAuthTag(Buffer.from(tag, "base64url"));
+  return JSON.parse(Buffer.concat([decipher.update(Buffer.from(data, "base64url")), decipher.final()]).toString("utf8")) as Sealed;
+}
+
+/**
+ * Marks the confirmation used; false when it already was (a double click, a
+ * replayed request). `release` gives it back when the step then fails, so the
+ * agent can press again.
+ */
+async function claimConfirmation(user: CurrentUser, nonce: string, exp: number) {
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("assistant_confirmations_used")
+    .insert({ nonce, user_id: user.id, organization_id: user.organization.id, expires_at: new Date(exp).toISOString() });
+  if (error && error.code !== "23505") console.error("assistant confirmation claim failed", error.code);
+  const release = async () => {
+    await supabase.from("assistant_confirmations_used").delete().eq("nonce", nonce).eq("user_id", user.id);
+  };
+  return { ok: !error, used: error?.code === "23505", release };
+}
+
+/** The agent pressed "Jóváhagyás": run the prepared step once, if it is theirs and still fresh. */
+export async function runConfirmation(user: CurrentUser, token: string, now: Date): Promise<StepResult> {
   let raw: Sealed;
   try {
-    raw = JSON.parse(decryptToken(token)) as Sealed;
+    raw = unseal(token);
   } catch {
-    return { ok: false, error: "Ez a jóváhagyás már nem érvényes. Kérd újra az asszisztenstől." };
+    return { ok: false, error: EXPIRED };
   }
   const step = sealedSchema.safeParse(raw);
-  if (!step.success || raw.user !== user.id || raw.org !== user.organization.id || raw.exp < now.getTime()) return { ok: false, error: "Ez a jóváhagyás már nem érvényes. Kérd újra az asszisztenstől." };
+  if (!step.success || raw.user !== user.id || raw.org !== user.organization.id || raw.exp < now.getTime() || !UUID.safeParse(raw.nonce).success) {
+    return { ok: false, error: EXPIRED };
+  }
+  const claim = await claimConfirmation(user, raw.nonce, raw.exp);
+  if (claim.used) return { ok: false, error: "Ezt a lépést már jóváhagytad (vagy épp folyamatban van)." };
+  if (!claim.ok) return { ok: false, error: "A jóváhagyás most nem sikerült. Próbáld újra." };
+  let result: StepResult;
+  try {
+    result = await runStep(user, step.data, now);
+  } catch (error) {
+    await claim.release().catch(() => undefined);
+    throw error;
+  }
+  if (!result.ok) await claim.release().catch(() => undefined);
+  return result;
+}
 
-  if (step.data.type === "update_property") return applyPropertyChange(user, step.data.args);
-  if (step.data.type === "move_viewing") {
-    const a = step.data.args;
+async function runStep(user: CurrentUser, step: Step, now: Date): Promise<StepResult> {
+  if (step.type === "update_property") return applyPropertyChange(user, step.args);
+  if (step.type === "move_viewing") {
+    const a = step.args;
     const v = await viewingRow(user, a.viewing_id);
     if (!v) return { ok: false, error: "Ez a megtekintés már nincs meg." };
     const r = await updateViewing(user, a.viewing_id, { start: a.start, durationMinutes: a.duration_minutes ?? v.duration_minutes, location: v.location, notes: v.notes }, now);
     if (!r.ok) return r;
     return { ok: true, message: "Megtekintés áthelyezve.", href: "/calendar" };
   }
-  if (step.data.type === "cancel_viewing") {
-    const r = await cancelViewing(user, step.data.args.viewing_id);
+  if (step.type === "cancel_viewing") {
+    const r = await cancelViewing(user, step.args.viewing_id);
     if (!r.ok) return r;
     return { ok: true, message: "Megtekintés lemondva.", href: "/calendar" };
   }
-  if (step.data.type === "book_viewing") {
-    const a = step.data.args;
+  if (step.type === "book_viewing") {
+    const a = step.args;
     if (!a.start) return { ok: false, error: "Nincs megadva időpont. Kérd újra az asszisztenstől." };
     const nc = a.new_client;
     const newClient = nc ? { full_name: nc.full_name, phone: nc.phone ?? null, email: validEmail(nc.email) } : null;
@@ -277,7 +336,7 @@ export async function runConfirmation(user: CurrentUser, token: string, now: Dat
     after(() => onEvent(user, { type: "viewing_booked", viewingId: r.viewingId, clientId: r.clientId, propertyId: a.property_id, startsAt: r.startsAt }));
     return { ok: true, message: "Megtekintés lefoglalva.", href: "/calendar" };
   }
-  const a = step.data.args;
+  const a = step.args;
   const r = await moveDeal(user, a.deal_id, a.stage);
   if (!r.ok) return { ok: false, error: r.error };
   if (a.stage === "handover") after(() => onEvent(user, { type: "deal_handover", dealId: a.deal_id }));
@@ -318,6 +377,11 @@ async function searchDeals(ctx: Ctx, a: z.infer<typeof actionSchemas.search_deal
       agreed_price_huf: d.agreed_price,
       deposit_huf: d.deposit_amount,
       handover_on: d.handover_on,
+      // The agent's fee: fixed amount, or percent of the agreed price; commission_huf is the result.
+      commission_percent: d.commission_percent,
+      commission_fixed_huf: d.commission_amount,
+      commission_huf: d.commissionValue,
+      commission_paid_on: d.commission_paid_on,
     })),
   };
 }

@@ -2,6 +2,7 @@ import "server-only";
 import type { CurrentUser } from "@/lib/auth";
 import { utcToZonedLocal, zonedLocalToUtc } from "@/lib/i18n/timezone";
 import { sendNewEmail } from "@/lib/mail/send";
+import { chunks, fetchAll } from "@/lib/db/fetch-all";
 import { db } from "@/lib/supabase/db";
 import { sellerReport, type SellerFacts } from "./seller";
 
@@ -146,18 +147,29 @@ export async function setWeeklyReport(user: CurrentUser, propertyId: string, on:
 /** Listings whose weekly report is due this morning: switched on, still on the market, with an owner, and not already reported in the last 6 days. */
 export async function dueWeeklyReports(now: Date): Promise<{ propertyId: string; organizationId: string; agentId: string }[]> {
   const supabase = await db();
-  const { data: props } = await supabase
-    .from("properties")
-    .select("id, organization_id, assigned_to, created_by, owner_client_id")
-    .eq("seller_report_weekly", true)
-    .in("status", ACTIVE)
-    .is("archived_at", null)
-    .not("owner_client_id", "is", null)
-    .limit(2000);
-  if (!props?.length) return [];
+  // Every workspace's listings: paged, as one response stops at 1000 rows.
+  type Prop = { id: string; organization_id: string; assigned_to: string | null; created_by: string | null; owner_client_id: string };
+  const props = await fetchAll<Prop>((from, to) =>
+    supabase
+      .from("properties")
+      .select("id, organization_id, assigned_to, created_by, owner_client_id")
+      .eq("seller_report_weekly", true)
+      .in("status", ACTIVE)
+      .is("archived_at", null)
+      .not("owner_client_id", "is", null)
+      .order("id")
+      .range(from, to),
+  ).catch((e: Error) => {
+    console.error("dueWeeklyReports failed", e.message);
+    return [] as Prop[];
+  });
+  if (!props.length) return [];
   const since = new Date(now.getTime() - 6 * 86_400_000).toISOString();
-  const { data: recent } = await supabase.from("seller_reports").select("property_id").in("property_id", props.map((p) => p.id)).eq("status", "sent").gte("sent_at", since);
-  const done = new Set((recent ?? []).map((r) => r.property_id as string));
+  // In chunks: thousands of ids would not fit in one request's address.
+  const recent = await Promise.all(
+    chunks(props.map((p) => p.id)).map((ids) => supabase.from("seller_reports").select("property_id").in("property_id", ids).eq("status", "sent").gte("sent_at", since)),
+  );
+  const done = new Set(recent.flatMap((r) => r.data ?? []).map((r) => r.property_id as string));
   return props.flatMap((p) => {
     const agentId = (p.assigned_to ?? p.created_by) as string | null;
     return agentId && !done.has(p.id) ? [{ propertyId: p.id as string, organizationId: p.organization_id as string, agentId }] : [];
