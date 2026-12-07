@@ -157,18 +157,22 @@ export default function PrivacyPage() {
               okmányfotót mi sem mentjük el. Az eredményt az ingatlanos ellenőrzi, mielőtt bármi mentődne vagy elmenne.
             </li>
             <li>
-              Barion Payment Zrt.: az előfizetés díjának kártyás fizetése. A kártyaadatot a Barion kezeli és őrzi (az ismétlődő levonáshoz is); hozzánk csak a fizetés
-              eredménye, a kártya utolsó négy számjegye és lejárata jut el. A számlázási adatokat (név, cím, adószám, e-mail) a számla kiállításához tároljuk.
+              Barion Payment Zrt. (székhely: 1083 Budapest, Bókay János utca 44-46. C5 ép. 8. em.; cégjegyzékszám: Cg. 01-10-048552; adószám: 25353192-2-43;
+              az MNB engedélyének száma: H-EN-I-1064/2013): az előfizetés díjának kártyás fizetése. A fizetés indításakor az alábbi adatokat adjuk át a
+              Barionnak: a számlázási nevet, az e-mail-címet, a számlázási címet (irányítószám, település, utca), a megrendelés azonosítóját, a megrendelt
+              előfizetést, a létszámot és a fizetendő összeget. Az adattovábbítás célja a fizetés lebonyolítása, a fizető azonosítása és a csalások
+              megelőzése; jogalapja a szerződés teljesítése. A kártyaadatot a Barion kezeli és őrzi (az ismétlődő levonáshoz is); hozzánk csak a fizetés
+              eredménye, a kártya utolsó négy számjegye és lejárata jut el. A számlázási adatokat (név, cím, adószám, e-mail) a számla kiállításához
+              tároljuk. A Barion adatkezeléséről a{" "}
+              <a href="https://www.barion.com/hu/adatvedelmi-tajekoztato/" target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
+                Barion adatkezelési tájékoztatója
+              </a>{" "}
+              szól.
             </li>
             <li>
               Barion Pixel (Barion Payment Zrt.): a Flavio oldalain a Barion csalásmegelőzési kódja (Base Barion Pixel) fut. Ez a böngészésről technikai
               adatokat (például a megnyitott oldalt, az eszköz és a böngésző jellemzőit, az IP-címet) küld a Barionnak, amely ezeket a kártyás csalások
-              kiszűrésére használja. A jogalap a csalásmegelőzéshez fűződő jogos érdek. Hirdetésre és profilalkotásra nem használjuk. A Barion
-              adatkezeléséről a Barion adatkezelési tájékoztatója szól (
-              <a href="https://www.barion.com" target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
-                barion.com
-              </a>
-              ).
+              kiszűrésére használja. A jogalap a csalásmegelőzéshez fűződő jogos érdek. Hirdetésre és profilalkotásra nem használjuk.
             </li>
             <li>Google és Microsoft: csak összekapcsolt fiók esetén, a fenti célokra.</li>
             <li>Az ingatlanos saját levelezési szolgáltatója (céges tárhely, iCloud…): csak bekötött postafiók esetén, a levelek lekéréséhez és küldéséhez.</li>

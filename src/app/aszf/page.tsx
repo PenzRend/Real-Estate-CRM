@@ -111,8 +111,9 @@ export default function TermsPage() {
           </li>
           <li>
             <b>Fizetés a Barionnal.</b> Kényelmes és biztonságos online fizetés a Barion Payment Zrt. által biztosított rendszeren keresztül. A kártyaadatok
-            nem kerülnek a Szolgáltatóhoz: a fizetés a Barion oldalán, titkosított kapcsolaton történik. A Barion Payment Zrt. a Magyar Nemzeti Bank
-            felügyelete alatt álló intézmény, engedélyének száma: H-EN-I-1064/2013. A fizetéshez nem kell Barion-fiók; a Barion fizetési oldalán
+            nem kerülnek a Szolgáltatóhoz: a fizetés a Barion oldalán, titkosított kapcsolaton történik. A Barion Payment Zrt. (1083 Budapest, Bókay János utca
+            44-46. C5 ép. 8. em.; Cg. 01-10-048552) a Magyar Nemzeti Bank felügyelete alatt álló intézmény, engedélyének száma: H-EN-I-1064/2013. A
+            fizetéshez átadott adatokról az <A href="/adatvedelem">Adatkezelési tájékoztató</A> szól. A fizetéshez nem kell Barion-fiók; a Barion fizetési oldalán
             elfogadott bankkártyák bármelyikével lehet fizetni.
           </li>
           <li>A Szolgáltató minden befizetésről számlát állít ki, és elektronikusan küldi meg az Előfizető által megadott számlázási címre.</li>
