@@ -21,6 +21,12 @@ const matches = (pathname: string, paths: string[]) =>
  * the user again (src/lib/auth.ts) and RLS protects every row.
  */
 export async function proxy(request: NextRequest) {
+  // Production answers on APP_URL only: the *.vercel.app address sends people
+  // there (sign-in cookies belong to one host). /api stays, for the scheduler
+  // and calendar subscriptions that still call the old address.
+  const canonical = canonicalRedirect(request);
+  if (canonical) return canonical;
+
   // Without Supabase configured the app shows its setup notice instead.
   if (!isSupabaseConfigured) return NextResponse.next();
 
@@ -59,6 +65,22 @@ export async function proxy(request: NextRequest) {
   if (signedIn && matches(pathname, GUEST_ONLY_PATHS)) return redirectTo("/dashboard");
 
   return response;
+}
+
+function canonicalRedirect(request: NextRequest) {
+  const appUrl = process.env.APP_URL;
+  if (process.env.VERCEL_ENV !== "production" || !appUrl) return null;
+  if (request.method !== "GET" && request.method !== "HEAD") return null;
+  const host = request.headers.get("host") ?? "";
+  if (!host.endsWith(".vercel.app") || request.nextUrl.pathname.startsWith("/api/")) return null;
+  let target: URL;
+  try {
+    target = new URL(request.nextUrl.pathname + request.nextUrl.search, appUrl);
+  } catch {
+    return null;
+  }
+  if (target.host === host) return null;
+  return NextResponse.redirect(target, 308);
 }
 
 export const config = {
