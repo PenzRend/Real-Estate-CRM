@@ -4,8 +4,9 @@ import Script from "next/script";
 // a shop that takes card payments through Barion. Described on /adatvedelem.
 // Off until NEXT_PUBLIC_BARION_PIXEL_ID (BP-0000000000-00) is set.
 
-const PIXEL_ID = process.env.NEXT_PUBLIC_BARION_PIXEL_ID ?? "";
-const valid = /^BP-[0-9]{10}-[0-9]{2}$/.test(PIXEL_ID);
+const PIXEL_ID = (process.env.NEXT_PUBLIC_BARION_PIXEL_ID ?? "").trim();
+// Letters, digits and dashes only: it goes into an inline script.
+const valid = /^BP-[A-Za-z0-9]+(-[A-Za-z0-9]+)*$/.test(PIXEL_ID) && PIXEL_ID.length <= 40;
 
 export function BarionPixel() {
   if (!valid) return null;
