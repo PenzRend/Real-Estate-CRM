@@ -3,6 +3,7 @@
 import { CreditCard, Ticket } from "lucide-react";
 import { useActionState, useState, useTransition } from "react";
 import { cancelAction, checkoutAction, redeemCodeAction, type BillingActionState, type RedeemState } from "@/app/billing/actions";
+import { BarionLogos } from "@/components/billing/barion-logos";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form";
 import { cn } from "@/lib/cn";
@@ -77,6 +78,21 @@ export function BillingForms({
           </Field>
       </fieldset>
 
+      <label className="flex items-start gap-2.5 text-sm text-ink">
+        <input type="checkbox" name="terms" required className="mt-0.5 size-4 shrink-0 accent-ink" />
+        <span>
+          Elolvastam és elfogadom az{" "}
+          <a href="/aszf" target="_blank" className="underline underline-offset-2">
+            ÁSZF-et
+          </a>{" "}
+          és az{" "}
+          <a href="/adatvedelem" target="_blank" className="underline underline-offset-2">
+            Adatkezelési tájékoztatót
+          </a>
+          , és hozzájárulok, hogy a díjat időszakonként automatikusan levonjátok a kártyámról, amíg le nem mondom.
+        </span>
+      </label>
+
       <Button type="submit" size="lg" disabled={paying}>
         <CreditCard className="size-4" />
         {paying
@@ -85,11 +101,9 @@ export function BillingForms({
       </Button>
       <p className="-mt-1 text-xs leading-relaxed text-muted">
         A díjat minden időszak elején automatikusan levonjuk erről a kártyáról, amíg le nem mondod; lemondani bármikor lehet, a kifizetett időszak
-        végéig használhatod. Alanyi adómentes, áfát nem számítunk fel.{" "}
-        <a href="/aszf" target="_blank" className="underline underline-offset-2 hover:text-ink">
-          ÁSZF
-        </a>
+        végéig használhatod. Alanyi adómentes, áfát nem számítunk fel.
       </p>
+      <BarionLogos className="mt-1" />
       {checkout.error && (
         <p role="alert" className="text-sm text-danger">
           {checkout.error}

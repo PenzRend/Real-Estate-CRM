@@ -160,6 +160,16 @@ export default function PrivacyPage() {
               Barion Payment Zrt.: az előfizetés díjának kártyás fizetése. A kártyaadatot a Barion kezeli és őrzi (az ismétlődő levonáshoz is); hozzánk csak a fizetés
               eredménye, a kártya utolsó négy számjegye és lejárata jut el. A számlázási adatokat (név, cím, adószám, e-mail) a számla kiállításához tároljuk.
             </li>
+            <li>
+              Barion Pixel (Barion Payment Zrt.): a Flavio oldalain a Barion csalásmegelőzési kódja (Base Barion Pixel) fut. Ez a böngészésről technikai
+              adatokat (például a megnyitott oldalt, az eszköz és a böngésző jellemzőit, az IP-címet) küld a Barionnak, amely ezeket a kártyás csalások
+              kiszűrésére használja. A jogalap a csalásmegelőzéshez fűződő jogos érdek. Hirdetésre és profilalkotásra nem használjuk. A Barion
+              adatkezeléséről a Barion adatkezelési tájékoztatója szól (
+              <a href="https://www.barion.com" target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
+                barion.com
+              </a>
+              ).
+            </li>
             <li>Google és Microsoft: csak összekapcsolt fiók esetén, a fenti célokra.</li>
             <li>Az ingatlanos saját levelezési szolgáltatója (céges tárhely, iCloud…): csak bekötött postafiók esetén, a levelek lekéréséhez és küldéséhez.</li>
           </List>
@@ -173,7 +183,9 @@ export default function PrivacyPage() {
         <Section title="Sütik">
           <p>
             Csak a működéshez szükséges sütiket használunk: a bejelentkezés megőrzéséhez, a kiválasztott munkaterület megjegyzéséhez, és regisztrációkor egy
-            napig az e-mail-cím javításához. Ezekhez nem kell hozzájárulás. Analitikai, hirdetési vagy követő sütit nem használunk.
+            napig az e-mail-cím javításához. Ezekhez nem kell hozzájárulás. Emellett a Barion csalásmegelőzési kódja (Base Barion Pixel, lásd fent) a
+            böngészőben azonosítót tárolhat; ez a biztonságos fizetéshez szükséges, ezért szintén nem kér hozzájárulást. Analitikai, hirdetési vagy
+            követő sütit nem használunk.
           </p>
         </Section>
 

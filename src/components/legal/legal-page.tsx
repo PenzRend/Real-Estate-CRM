@@ -39,6 +39,11 @@ export function OperatorDetails() {
       <li>
         E-mail: <A href={`mailto:${LEGAL.email}`}>{LEGAL.email}</A>
       </li>
+      {LEGAL.phone && (
+        <li>
+          Telefon: <A href={`tel:${LEGAL.phone.replace(/[^\d+]/g, "")}`}>{LEGAL.phone}</A>
+        </li>
+      )}
       {LEGAL.registryNumber && <li>Nyilvántartási szám: {LEGAL.registryNumber}</li>}
       {LEGAL.taxNumber && <li>Adószám: {LEGAL.taxNumber}</li>}
       <li>Tárhelyszolgáltató: Vercel Inc., 440 N Barranca Ave #4133, Covina, CA 91723, USA (vercel.com)</li>

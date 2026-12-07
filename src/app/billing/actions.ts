@@ -31,6 +31,7 @@ export async function checkoutAction(_: BillingActionState, formData: FormData):
   const fields = Object.fromEntries(["name", "email", "zip", "city", "street", "taxId"].map((k) => [k, String(formData.get(k) ?? "")]));
   const parsed = detailsSchema.safeParse(fields);
   if (!parsed.success) return { error: parsed.error.issues[0].message, fields };
+  if (formData.get("terms") !== "on") return { error: "A fizetéshez fogadd el az ÁSZF-et és az Adatkezelési tájékoztatót.", fields };
   const interval = formData.get("interval") === "year" ? "year" : "month";
   let url: string;
   try {

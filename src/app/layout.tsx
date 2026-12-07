@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Onest } from "next/font/google";
+import { BarionPixel } from "@/components/barion-pixel";
 import { SITE, siteUrl } from "@/lib/site";
 import "./globals.css";
 
@@ -27,7 +28,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     // The import extension marks <html> (data-crm-extension) before React loads.
     <html lang="hu" className={`${onest.variable} h-full antialiased`} suppressHydrationWarning>
-      <body className="min-h-full font-sans text-[15px] leading-relaxed">{children}</body>
+      <body className="min-h-full font-sans text-[15px] leading-relaxed">
+        {children}
+        <BarionPixel />
+      </body>
     </html>
   );
 }

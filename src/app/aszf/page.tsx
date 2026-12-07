@@ -58,6 +58,10 @@ export default function TermsPage() {
           fogyasztói szerződésekre vonatkozó szabályok – így a 14 napos elállási jog – nem alkalmazandók. Ha egy munkaterület munkatársaként csatlakozol, a
           munkaterület Előfizetője nevében jársz el.
         </p>
+        <p>
+          Előfizetni csak az ÁSZF és az Adatkezelési tájékoztató elfogadásával lehet: a fizetés előtt ezt az Előfizetés oldalon külön jelölőnégyzettel kell
+          megerősíteni.
+        </p>
       </Section>
 
       <Section title="4. A Szolgáltatás">
@@ -105,6 +109,12 @@ export default function TermsPage() {
             időszak elején ugyanerről a kártyáról automatikusan levonjuk, amíg az előfizetést le nem mondja. A kártyaadatokat a Barion kezeli, a Szolgáltató
             nem fér hozzájuk.
           </li>
+          <li>
+            <b>Fizetés a Barionnal.</b> Kényelmes és biztonságos online fizetés a Barion Payment Zrt. által biztosított rendszeren keresztül. A kártyaadatok
+            nem kerülnek a Szolgáltatóhoz: a fizetés a Barion oldalán, titkosított kapcsolaton történik. A Barion Payment Zrt. a Magyar Nemzeti Bank
+            felügyelete alatt álló intézmény, engedélyének száma: H-EN-I-1064/2013. A fizetéshez nem kell Barion-fiók; a Barion fizetési oldalán
+            elfogadott bankkártyák bármelyikével lehet fizetni.
+          </li>
           <li>A Szolgáltató minden befizetésről számlát állít ki, és elektronikusan küldi meg az Előfizető által megadott számlázási címre.</li>
           <li>
             Sikertelen levonás esetén a Szolgáltató a következő napokban többször újrapróbálja, és ezt a Flavióban jelzi. Ha a díj az időszak lejártától
@@ -115,6 +125,14 @@ export default function TermsPage() {
             nem fogadja el, addig lemondhatja az előfizetését.
           </li>
         </List>
+      </Section>
+
+      <Section title="6/A. Teljesítés">
+        <p>
+          A Szolgáltatás online, digitális szolgáltatás; fizikai termék nincs, szállítás nem történik. A teljesítés átlagos ideje: a sikeres fizetés után
+          azonnal, legfeljebb néhány percen belül, amint a Barion a fizetést visszaigazolja. Az előfizetés ekkor aktív, és a munkaterület minden
+          Felhasználója használhatja. Ha a hozzáférés 24 órán belül sem aktiválódik, írj a 14. pontban megadott címre.
+        </p>
       </Section>
 
       <Section title="7. Lemondás és megszűnés">
@@ -201,7 +219,7 @@ export default function TermsPage() {
 
       <Section title="14. Kapcsolat, panaszok, jogviták">
         <p>
-          Kérdést, panaszt a <A href={`mailto:${LEGAL.email}`}>{LEGAL.email}</A> címre lehet küldeni; a Szolgáltató 15 munkanapon belül érdemben válaszol.
+          Kérdést, panaszt a <A href={`mailto:${LEGAL.email}`}>{LEGAL.email}</A> címre lehet küldeni{LEGAL.phone && <>, telefonon a {LEGAL.phone} számon</>}; a Szolgáltató 15 munkanapon belül érdemben válaszol.
         </p>
         <p>
           A szerződésre a magyar jog, különösen a Polgári Törvénykönyv (2013. évi V. törvény) és az elektronikus kereskedelmi szolgáltatásokról szóló 2001.
