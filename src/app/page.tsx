@@ -236,7 +236,7 @@ async function Pricing() {
           <h3 className="text-[19px]">{plan.name} előfizetés</h3>
           <p className="mt-1 text-sm text-muted">Ingatlanosonként; a munkaterület minden tagja egy hely.</p>
         </div>
-        <div className="flex gap-6 tabular-nums">
+        <div className="flex gap-6 whitespace-nowrap tabular-nums">
           <div>
             <p className="text-[28px] leading-none text-ink">{formatNumber(plan.priceMonth)} Ft</p>
             <p className="mt-1 text-sm text-muted">/ fő / hó</p>
@@ -606,7 +606,7 @@ export default function LandingPage() {
       </footer>
       <div className="mx-auto flex max-w-6xl justify-center px-4 pb-10 sm:px-6">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/barion-card-strip.svg" alt="Barion: elfogadott fizetési módok" className="h-7 w-auto" />
+        <img src="/barion-card-strip.svg" width={567} height={108} alt="Fizetés a Barionnal: Mastercard, Visa, Apple Pay, Google Pay" className="h-9 w-auto" />
       </div>
     </div>
   );
