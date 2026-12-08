@@ -177,6 +177,35 @@ export async function quickEditClientAction(id: string, input: unknown): Promise
   return { ok: true };
 }
 
+const followUpDays = z.union([z.literal(1), z.literal(3), z.literal(7), z.literal(14)]);
+
+/** "Utánkövetés N nap múlva" on the Kommunikáció tab: that day at 9:00 Budapest time. */
+export async function setFollowUpInDaysAction(id: string, days: unknown): Promise<QuickEditResult> {
+  const user = await getCurrentUser();
+  const parsed = followUpDays.safeParse(days);
+  if (!parsed.success) return { ok: false, error: "Érvénytelen időpont." };
+  const day = new Date(`${budapestToday()}T00:00:00Z`);
+  day.setUTCDate(day.getUTCDate() + parsed.data);
+  const at = zonedLocalToUtc(`${day.toISOString().slice(0, 10)}T09:00`);
+  if (!at) return { ok: false, error: "Érvénytelen időpont." };
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("clients")
+    .update({ next_follow_up_at: at })
+    .eq("id", id)
+    .eq("organization_id", user.organization.id)
+    .is("archived_at", null)
+    .select("id")
+    .maybeSingle();
+  if (error) {
+    console.error("setFollowUpInDaysAction failed", error.code);
+    return { ok: false, error: SAVE_FAILED };
+  }
+  if (!data) return { ok: false, error: "Ez az ügyfél nem található, vagy nincs jogosultságod módosítani." };
+  refresh();
+  return { ok: true };
+}
+
 const boardStatus = z.enum(["new_lead", "contacted", "qualified", "active", "negotiation", "converted", "lost"]);
 
 /** A card moved to another column on the Tábla view. */

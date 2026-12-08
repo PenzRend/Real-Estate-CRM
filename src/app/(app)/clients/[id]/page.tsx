@@ -2,7 +2,7 @@ import { HandOffClient } from "@/components/chat/hand-off-client";
 import { ContractsCard } from "@/components/contracts/contracts-card";
 import { LinkedFilesCard } from "@/components/office-docs/linked-files-card";
 import { ShareToChat } from "@/components/chat/share-to-chat";
-import { Archive, ArchiveRestore, Merge } from "lucide-react";
+import { Archive, ArchiveRestore, Loader2, Merge } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -12,6 +12,8 @@ import { buttonClasses } from "@/components/ui/button";
 import { MoreActions } from "@/components/ui/more-actions";
 import { UndoableButton } from "@/components/ui/undoable-button";
 import { PageSuspense } from "@/components/ui/page-suspense";
+import { Suspense } from "react";
+import { ClientCommunication } from "@/components/crm/client-communication";
 import { getCurrentUser } from "@/lib/auth";
 import { budapestToday } from "@/lib/i18n/timezone";
 import { hasTeam } from "@/lib/team/has-team";
@@ -108,6 +110,18 @@ async function ClientContent({ params, searchParams }: PageProps<"/clients/[id]"
       notice={notice}
       tab={typeof query.tab === "string" ? query.tab : null}
       agentName={user.fullName}
+      communication={
+        // Streams in on its own: the page does not wait for the mailbox.
+        <Suspense
+          fallback={
+            <p className="flex items-center gap-2 px-1 py-6 text-sm text-muted">
+              <Loader2 className="size-4 animate-spin" /> Előzmények betöltése…
+            </p>
+          }
+        >
+          <ClientCommunication user={user} client={client} />
+        </Suspense>
+      }
       viewings={
         viewings.length || wantsListings ? (
           <ViewingsCard viewings={viewings} now={new Date().toISOString()} showClient={false} empty="Még nincs foglalt megtekintés." />

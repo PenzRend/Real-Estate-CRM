@@ -33,7 +33,10 @@ export function ClientDetailView({
   identification,
   tab,
   agentName,
+  communication,
 }: {
+  /** The Kommunikáció tab: outreach state and the full history. */
+  communication?: ReactNode;
   /** For the signature of "Gyors üzenet" texts. */
   agentName?: string | null;
   client: ClientDetail;
@@ -133,7 +136,11 @@ export function ClientDetailView({
                   {matches}
 
                   <Card>
-                    <CardHeader title="Előzmények" count={client.interactions.length} />
+                    <CardHeader
+                      title="Előzmények"
+                      count={client.interactions.length}
+                      action={communication ? <ArrowLink href={`/clients/${client.id}?tab=kommunikacio`}>Teljes kommunikáció</ArrowLink> : undefined}
+                    />
                     {client.interactions.length ? (
                       <ol className="relative px-5 py-2">
                         <span aria-hidden className="absolute top-6 bottom-6 left-[35px] w-px bg-border" />
@@ -244,6 +251,11 @@ export function ClientDetailView({
                 </div>
               </div>
             ),
+          },
+          {
+            id: "kommunikacio",
+            label: "Kommunikáció",
+            content: communication ?? null,
           },
           {
             id: "papirok",
