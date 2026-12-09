@@ -209,6 +209,55 @@ export async function sendNewEmail(user: CurrentUser, input: NewEmailInput, now:
   return { ok: true, sentAt };
 }
 
+/**
+ * Sends a new email to someone who is not a client (the platform admin's
+ * outreach) from the user's default mailbox, and stores the sent copy. Same
+ * checks and daily limit as every other send.
+ */
+export async function sendPlainEmail(
+  user: CurrentUser,
+  input: { to: string; subject: string; body: string },
+  now: Date,
+): Promise<{ ok: true; sentAt: string; emailId: string | null; from: string } | Fail> {
+  const msg = checkMessage(input);
+  if (!msg.ok) return msg;
+  const gate = await sendingAccess(user, now);
+  if (!gate.ok) return gate;
+  const { access } = gate;
+  const from = user.fullName ? `${encodeHeader(user.fullName)} <${access.mailbox.email_address}>` : access.mailbox.email_address;
+  let sent;
+  try {
+    sent = await deliver(access, { from, to: msg.to, subject: msg.subject, body: msg.body });
+  } catch (error) {
+    return sendFailure(access, error);
+  }
+  const sentAt = now.toISOString();
+  const supabase = await db();
+  const { data, error } = await supabase
+    .from("emails")
+    .insert({
+      organization_id: user.organization.id,
+      user_id: user.id,
+      mailbox_id: access.mailbox.id,
+      provider_message_id: sent.id,
+      thread_id: sent.threadId,
+      direction: "outgoing",
+      from_email: access.mailbox.email_address,
+      from_name: user.fullName,
+      to_emails: msg.to,
+      subject: msg.subject,
+      snippet: msg.body.slice(0, 200),
+      body_text: msg.body,
+      received_at: sentAt,
+      status: "processed",
+      sent_from_crm: true,
+    })
+    .select("id")
+    .single();
+  if (error) console.error("sent email record failed", error.code);
+  return { ok: true, sentAt, emailId: data?.id ?? null, from: access.mailbox.email_address };
+}
+
 export async function sendReply(user: CurrentUser, input: SendInput, now: Date): Promise<SendResult> {
   if (!UUID.test(input.emailId)) return { ok: false, error: "Ismeretlen levél." };
   const msg = checkMessage(input);

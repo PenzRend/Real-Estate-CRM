@@ -10,6 +10,7 @@ import { graphAddress, listOutlookMessages, outlookBody, refreshMicrosoftToken, 
 import { decodeEntities, extractBody, header, parseAddress, parseAddressList, stripQuotedReply, type Address, type GmailPart } from "./parse";
 import { withArticle, type MailProvider } from "./provider";
 import { classifyEmail } from "./relevance";
+import { outreachAddresses } from "@/lib/outreach/addresses";
 
 export type Mailbox = {
   id: string;
@@ -300,7 +301,8 @@ export async function syncMailbox(user: CurrentUser, mailboxId: string): Promise
       supabase.from("clients").select("id, email").eq("organization_id", user.organization.id).is("archived_at", null).not("email", "is", null).order("id").range(from, to),
     ).catch(() => []);
     const clientByEmail = new Map(clientRows.map((c) => [String(c.email).toLowerCase(), c.id]));
-    const clientEmails = new Set(clientByEmail.keys());
+    // The platform admin's outreach prospects count as known people too (no client link).
+    const clientEmails = new Set([...clientByEmail.keys(), ...(await outreachAddresses(user))]);
 
     // 4. Headers first; full content only for relevant messages.
     let stored = 0;

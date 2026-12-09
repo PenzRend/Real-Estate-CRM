@@ -5,6 +5,8 @@ import { SignupCodes } from "@/components/admin/admin-panels";
 import { PaymentsList, PlanEditor, WorkspaceAccessList } from "@/components/admin/billing-admin";
 import { AiTab, Card, FeedbackTab, OverviewTab, SystemTab } from "@/components/admin/dashboard";
 import { FinanceTab } from "@/components/admin/finance-tab";
+import { OutreachTab } from "@/components/admin/outreach";
+import { listOutreach } from "@/lib/outreach/data";
 import { UsersTable, WorkspacesTable } from "@/components/admin/tables";
 import { PageHeader } from "@/components/ui/page";
 import { PageSuspense } from "@/components/ui/page-suspense";
@@ -34,6 +36,7 @@ export const metadata: Metadata = { title: "Pilot admin" };
 
 const TABS = [
   { value: "attekintes", label: "Áttekintés" },
+  { value: "megkeresesek", label: "Megkeresések" },
   { value: "felhasznalok", label: "Felhasználók" },
   { value: "munkateruletek", label: "Munkaterületek" },
   { value: "penzugyek", label: "Pénzügyek" },
@@ -106,6 +109,11 @@ async function Tab({ tab, period }: { tab: string; period: string }) {
       return <SystemTab system={await getSystemStatus()} config={configStatus()} />;
     case "visszajelzesek":
       return <FeedbackTab items={await listFeedback()} />;
+    case "megkeresesek": {
+      const data = await listOutreach();
+      if (!data) return <p className="text-sm text-muted">Az adatok nem érhetők el (hiányzik a SUPABASE_SECRET_KEY?).</p>;
+      return <OutreachTab {...data} />;
+    }
     case "kodok":
       return (
         <Card
