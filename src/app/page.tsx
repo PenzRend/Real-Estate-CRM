@@ -22,6 +22,7 @@ import { BarionLogos } from "@/components/billing/barion-logos";
 import { publicPlan } from "@/lib/billing/public-plan";
 import { formatNumber } from "@/lib/i18n/format";
 import { AssistantMock, CaptureMock, MatchMock } from "@/components/landing/mockups";
+import { PilotRequestForm } from "@/components/landing/pilot-request-form";
 import { ButtonLink } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { SITE, siteUrl } from "@/lib/site";
@@ -84,8 +85,8 @@ function FloatTile({ children, className }: { children: ReactNode; className: st
 function CtaButtons({ dark = false }: { dark?: boolean }) {
   return (
     <div className="flex flex-col items-center gap-3 sm:flex-row sm:justify-center">
-      <ButtonLink href={SIGNUP} size="lg" variant={dark ? "secondary" : "primary"} className={cn("w-full sm:w-auto", dark && "border-transparent")}>
-        Kipróbálom ingyen <ArrowRight />
+      <ButtonLink href="#pilot" size="lg" variant={dark ? "secondary" : "primary"} className={cn("w-full sm:w-auto", dark && "border-transparent")}>
+        30 napos pilot igénylése <ArrowRight />
       </ButtonLink>
       <a
         href="#hogyan"
@@ -147,7 +148,7 @@ const features = [
 ];
 
 const steps = [
-  { title: "Regisztrálj", text: "Egy perc. Meghívókóddal 30 napig ingyenes; saját, zárt munkaterületet kapsz." },
+  { title: "Kérj meghívót", text: "Töltsd ki a pilot igénylést: egy munkanapon belül kapsz meghívókódot, 30 napig ingyenes, saját, zárt munkaterülettel." },
   { title: "Rögzíts egy hívást", text: "Mondd el, mi történt. Az AI kitölti, te jóváhagyod – az ügyfél és a teendő már bent is van." },
   { title: "Hagyd, hogy dolgozzon", text: "Párosítás, utánkövetés, levelek és válaszok – te pedig a tárgyalásra figyelhetsz." },
 ];
@@ -179,7 +180,7 @@ const faqs = [
   },
   {
     q: "Hogyan tudok regisztrálni?",
-    a: "Regisztrálj, és válassz előfizetést. Ha meghívókódot kaptál tőlünk, add meg a regisztrációkor: az első 30 nap ingyenes. Ha egy kollégád meghív a csapatába, az iroda előfizetésével dolgozol.",
+    a: "Igényeld a 30 napos pilotot lent az oldalon: meghívókódot küldünk, azzal regisztrálva az első 30 nap ingyenes, kártya nélkül. Előfizetéssel kód nélkül is regisztrálhatsz. Ha egy kollégád meghív a csapatába, az iroda előfizetésével dolgozol.",
   },
 ];
 
@@ -290,6 +291,7 @@ export default function LandingPage() {
               ["#funkciok", "Funkciók"],
               ["#hogyan", "Hogyan működik"],
               ["#biztonsag", "Biztonság"],
+              ["#pilot", "Pilot"],
               ["#arak", "Árak"],
               ["#gyik", "GYIK"],
             ].map(([href, label]) => (
@@ -302,8 +304,8 @@ export default function LandingPage() {
             <Link href="/login" className="hidden rounded-full px-3.5 py-2 text-sm font-medium text-ink hover:bg-surface sm:inline-flex">
               Belépés
             </Link>
-            <ButtonLink href={SIGNUP} size="sm" className="h-9 px-4">
-              Kipróbálom
+            <ButtonLink href="#pilot" size="sm" className="h-9 px-4">
+              Pilot igénylése
             </ButtonLink>
           </div>
         </div>
@@ -334,7 +336,12 @@ export default function LandingPage() {
           <div className="mt-9">
             <CtaButtons />
           </div>
-          <p className="mt-4 text-[13px] text-muted">Meghívókóddal 30 napig ingyenes</p>
+          <p className="mt-4 text-[13px] text-muted">
+            30 napig ingyenes, kártya nélkül · Van már meghívókódod?{" "}
+            <Link href={SIGNUP} className="font-medium text-ink underline underline-offset-2">
+              Regisztráció
+            </Link>
+          </p>
 
           {/* Product preview */}
           <div className="relative mx-auto mt-16 grid max-w-5xl items-start gap-4 text-left md:grid-cols-[1.15fr_1fr]">
@@ -536,6 +543,21 @@ export default function LandingPage() {
           </ul>
         </section>
 
+        {/* Pilot request */}
+        <section id="pilot" className="scroll-mt-24 mx-auto max-w-3xl px-4 pb-24 sm:px-6 sm:pb-32">
+          <div className="text-center">
+            <Eyebrow>30 napos pilot</Eyebrow>
+            <h2 className="mt-5 text-[32px] leading-tight sm:text-[48px]">Próbáld ki a saját ügyfeleiden</h2>
+            <p className="mx-auto mt-4 max-w-xl text-[17px] text-muted">
+              Most néhány ingatlanossal közösen fejlesztem a Flaviót. Kérj meghívót: 30 napig ingyen használod, kártya nélkül, és személyesen segítek
+              az indulásban.
+            </p>
+          </div>
+          <div className="mt-10">
+            <PilotRequestForm />
+          </div>
+        </section>
+
         {/* Pricing */}
         <section id="arak" className="scroll-mt-24 mx-auto max-w-3xl px-4 pb-24 sm:px-6 sm:pb-32">
           <div className="text-center">
@@ -581,12 +603,12 @@ export default function LandingPage() {
                 A következő hívásod után már nem kell gépelned
               </h2>
               <p className="mx-auto mt-5 max-w-lg text-white/70">
-                Regisztrálj egy perc alatt, rögzítsd az első hívást, és nézd meg, mit csinál belőle az AI.
+                Igényeld a 30 napos pilotot, rögzítsd az első hívást, és nézd meg, mit csinál belőle az AI.
               </p>
               <div className="mt-9">
                 <CtaButtons dark />
               </div>
-              <p className="mt-4 text-[13px] text-white/50">Meghívókóddal 30 napig ingyenes</p>
+              <p className="mt-4 text-[13px] text-white/50">30 napig ingyenes, kártya nélkül</p>
             </div>
           </div>
         </section>
@@ -596,6 +618,7 @@ export default function LandingPage() {
         <Logo href="/" />
         <nav className="flex flex-wrap justify-center gap-x-5 gap-y-2">
           <a href="#funkciok" className="hover:text-ink">Funkciók</a>
+          <a href="#pilot" className="hover:text-ink">Pilot</a>
           <a href="#arak" className="hover:text-ink">Árak</a>
           <a href="#gyik" className="hover:text-ink">GYIK</a>
           <Link href="/login" className="hover:text-ink">Belépés</Link>

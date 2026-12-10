@@ -11,7 +11,7 @@ export const metadata: Metadata = {
   description: "Milyen adatokat kezel a Flavio és az importáló böngészőbővítmény, mire használja, és kinek adja át.",
 };
 
-const UPDATED = "2026. december 1.";
+const UPDATED = "2026. december 10.";
 
 export default function PrivacyPage() {
   return (
@@ -49,6 +49,10 @@ export default function PrivacyPage() {
               <b>Biztonság és visszaélések megelőzése</b> (belépési naplók, hibanaplók): jogos érdek (GDPR 6. cikk (1) f) pont).
             </li>
             <li>
+              <b>Pilot igénylés a weboldalon</b> (a főoldal űrlapja): az igénylés megválaszolása és a meghívókód elküldése, a te kérésedre, a szerződés
+              megkötését megelőző lépésként (GDPR 6. cikk (1) b) pont).
+            </li>
+            <li>
               <b>Kapcsolattartás</b> (a hozzánk írt levelek megválaszolása, a szolgáltatással kapcsolatos értesítések): a szerződés teljesítése, illetve
               jogos érdek.
             </li>
@@ -59,6 +63,7 @@ export default function PrivacyPage() {
         <Section title="Milyen adatokat kezelünk?">
           <ul className="list-disc pl-5">
             <li>Fiók: név, e-mail-cím, a munkaterület neve.</li>
+            <li>Pilot igénylés: név, e-mail-cím, és ha megadod, telefonszám, iroda, város és az üzeneted.</li>
             <li>Ügyfelek: név, elérhetőség, keresési igények, jegyzetek, megtekintések és visszajelzések, teendők.</li>
             <li>Ingatlanok: a hirdetés adatai, fotók és videólinkek, tulajdonosi adatok, ha az ingatlanos felviszi őket.</li>
             <li>Diktált jegyzetek: a hangfelvételből szöveg lesz; a hangfelvételt nem tároljuk.</li>
@@ -203,6 +208,10 @@ export default function PrivacyPage() {
             <li>A pénzmosás elleni azonosítás adatait a Pmt. szerinti ideig (8 év), a fent leírtak szerint.</li>
             <li>A számlákat és a hozzájuk tartozó adatokat a számviteli törvény szerint 8 évig.</li>
             <li>A hibanaplókat legfeljebb 30 napig.</li>
+            <li>
+              A pilot igénylést, ha nem lesz belőle fiók, az igényléstől számított legfeljebb 1 évig; kérésedre hamarabb is töröljük. Ha regisztrálsz, a
+              fiókodra vonatkozó szabályok szerint.
+            </li>
           </List>
         </Section>
 

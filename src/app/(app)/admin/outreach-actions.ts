@@ -32,6 +32,8 @@ const templateSchema = z.object({
   name: z.string().trim().min(1, "Adj nevet a sablonnak.").max(100),
   subject: z.string().trim().min(1, "Add meg a tárgyat.").max(300),
   body: z.string().trim().min(1, "Írd meg a levél szövegét.").max(10_000),
+  /** Used when accepting or declining a pilot request from the website (one template each). */
+  purpose: z.enum(["pilot_accept", "pilot_decline"]).nullable().default(null),
 });
 
 export async function saveTemplateAction(id: string | null, input: z.input<typeof templateSchema>): Promise<Result & { id?: string }> {
@@ -40,6 +42,13 @@ export async function saveTemplateAction(id: string | null, input: z.input<typeo
   const parsed = templateSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
   if (id && !UUID.safeParse(id).success) return FAILED;
+  // One template per purpose: the previous one goes back to general use.
+  if (parsed.data.purpose) {
+    let clear = ctx.admin.from("outreach_templates").update({ purpose: null }).eq("purpose", parsed.data.purpose);
+    if (id) clear = clear.neq("id", id);
+    const { error: clearError } = await clear;
+    if (clearError) return FAILED;
+  }
   const q = id
     ? ctx.admin.from("outreach_templates").update(parsed.data).eq("id", id).select("id").single()
     : ctx.admin.from("outreach_templates").insert(parsed.data).select("id").single();
@@ -223,7 +232,10 @@ export async function sendOutreachAction(input: z.input<typeof sendSchema>): Pro
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
   const { prospectId, templateId, subject, body } = parsed.data;
   if (/\{\{\s*[a-zA-Z_]+\s*\}\}/.test(`${subject}\n${body}`)) return { ok: false, error: "Maradt kitöltetlen {{mező}} a levélben." };
-  const p = await loadProspect(ctx.admin, prospectId);
+  const [p, tpl] = await Promise.all([
+    loadProspect(ctx.admin, prospectId),
+    templateId ? ctx.admin.from("outreach_templates").select("purpose").eq("id", templateId).maybeSingle() : Promise.resolve({ data: null }),
+  ]);
   if (!p) return { ok: false, error: "A kapcsolat nem található." };
   if (p.status === "bounced") return { ok: false, error: "Ez a cím hibásnak van jelölve. Javítsd, mielőtt újra írsz." };
 
@@ -244,13 +256,21 @@ export async function sendOutreachAction(input: z.input<typeof sendSchema>): Pro
   await ctx.admin
     .from("outreach_prospects")
     .update({
-      status: p.status === "new" ? "contacted" : p.status,
+      status: nextStatus(p.status, tpl.data?.purpose ?? null),
       last_contacted_at: sent.sentAt,
-      next_follow_up_at: new Date(now.getTime() + FOLLOW_UP_DAYS * DAY).toISOString(),
+      // A declined request needs no follow-up.
+      next_follow_up_at: tpl.data?.purpose === "pilot_decline" ? null : new Date(now.getTime() + FOLLOW_UP_DAYS * DAY).toISOString(),
     })
     .eq("id", p.id);
   refresh();
   return { ok: true };
+}
+
+/** The contact's status after an email: an accepted request is "invited", a declined one "declined". */
+function nextStatus(current: string, purpose: string | null): string {
+  if (purpose === "pilot_accept") return current === "signed_up" ? current : "invited";
+  if (purpose === "pilot_decline") return "declined";
+  return current === "new" || current === "requested" ? "contacted" : current;
 }
 
 /** "Frissítés": fetch new mail now, then match replies and sign-ups. */

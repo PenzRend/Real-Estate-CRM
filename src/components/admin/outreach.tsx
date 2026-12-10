@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDownLeft, ArrowUpRight, ChevronDown, ChevronRight, ClipboardPaste, Loader2, Mail, Pencil, Plus, RefreshCw, Search, Send, Trash2, UserPlus, X } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Check, ChevronDown, ChevronRight, ClipboardPaste, Loader2, Mail, Pencil, Plus, RefreshCw, Search, Send, Trash2, UserPlus, X } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState, useTransition, type ReactNode } from "react";
 import {
@@ -22,13 +22,16 @@ import { actionFailed } from "@/lib/action-failed";
 import { cn } from "@/lib/cn";
 import { formatDate, formatDateTime } from "@/lib/i18n/format";
 import { utcToZonedLocal } from "@/lib/i18n/timezone";
-import type { OutreachTemplate, Prospect, ProspectStatus } from "@/lib/outreach/data";
+import type { OutreachTemplate, Prospect, ProspectStatus, TemplatePurpose } from "@/lib/outreach/data";
 import { OUTREACH_FIELDS } from "@/lib/outreach/template";
 
 // Mirrors of the server's lists (that module is server-only).
-const STATUSES: ProspectStatus[] = ["new", "contacted", "replied", "interested", "meeting", "signed_up", "not_interested", "bounced"];
+const STATUSES: ProspectStatus[] = ["requested", "new", "contacted", "invited", "replied", "interested", "meeting", "signed_up", "not_interested", "declined", "bounced"];
 const statusLabels: Record<ProspectStatus, string> = {
+  requested: "Pilot igénylés",
   new: "Új",
+  invited: "Meghívva",
+  declined: "Elutasítva",
   contacted: "Megkeresve",
   replied: "Válaszolt",
   interested: "Érdeklődik",
@@ -61,6 +64,42 @@ Ha nem aktuális, egy "nem" is teljesen rendben van – nem fogok többször ír
 Üdv,
 Orosz Géza
 Flavio – www.flavio.hu`,
+};
+
+const purposeLabels: Record<TemplatePurpose, string> = { pilot_accept: "Pilot elfogadása", pilot_decline: "Pilot elutasítása" };
+
+const STARTERS: Record<TemplatePurpose, { name: string; subject: string; body: string; purpose: TemplatePurpose }> = {
+  pilot_accept: {
+    name: "Pilot elfogadása",
+    purpose: "pilot_accept",
+    subject: "A Flavio pilot meghívód",
+    body: `Szia {{keresztnev}}!
+
+Köszönöm, hogy jelentkeztél a Flavio pilotra – örülök, hogy kipróbálod!
+
+A meghívókódod: {{kod}}
+Ezzel a linkkel regisztrálhatsz: {{link}}
+
+30 napig ingyenes, kártya nélkül. Ha bármi kérdésed van, vagy szívesen vennéd, hogy az első napokban végigmenjünk együtt a beállításon (postafiók, ügyfelek importja), csak válaszolj erre a levélre.
+
+Ha előtte megnéznéd, hogyan működik: {{bemutato}}
+
+Üdv,
+Orosz Géza
+Flavio – www.flavio.hu`,
+  },
+  pilot_decline: {
+    name: "Pilot elutasítása",
+    purpose: "pilot_decline",
+    subject: "A Flavio pilot jelentkezésed",
+    body: `Szia {{keresztnev}}!
+
+Köszönöm, hogy jelentkeztél a Flavio pilotra. A mostani tesztkör sajnos betelt, de felírtalak: amint indul a következő, elsőként szólok.
+
+Üdv,
+Orosz Géza
+Flavio – www.flavio.hu`,
+  },
 };
 
 function ago(iso: string | null, now: number) {
@@ -111,10 +150,11 @@ export function OutreachTab({
   const contacted = prospects.filter((p) => p.sentCount > 0 || p.status !== "new");
   const replied = prospects.filter((p) => p.repliedAt || ["replied", "interested", "meeting", "signed_up"].includes(p.status));
   const signedUp = prospects.filter((p) => p.status === "signed_up");
-  const due = prospects.filter((p) => p.nextFollowUpAt && Date.parse(p.nextFollowUpAt) <= now && !["signed_up", "not_interested", "bounced"].includes(p.status));
+  const due = prospects.filter((p) => p.nextFollowUpAt && Date.parse(p.nextFollowUpAt) <= now && !["signed_up", "not_interested", "declined", "bounced", "requested"].includes(p.status));
   const rate = contacted.length ? Math.round((replied.length / contacted.length) * 100) : 0;
 
   const sendReady = mailbox && mailbox.canSend && mailbox.status === "active";
+  const requests = prospects.filter((p) => p.status === "requested").sort((a, b) => (b.requestedAt ?? "").localeCompare(a.requestedAt ?? ""));
 
   return (
     <div className="flex flex-col gap-6">
@@ -140,7 +180,8 @@ export function OutreachTab({
       </div>
       {syncError && <p className="rounded-2xl bg-warning-soft px-4 py-3 text-sm text-warning">A válaszok egyeztetése most nem sikerült. Próbáld a frissítést.</p>}
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <Stat label="Pilot igénylés" value={requests.length} warn={requests.length > 0} />
         <Stat label="Kapcsolatok" value={prospects.length} />
         <Stat label="Megkeresve" value={contacted.length} />
         <Stat label="Válaszolt" value={replied.length} sub={contacted.length ? `${rate}%` : undefined} />
@@ -148,6 +189,7 @@ export function OutreachTab({
         <Stat label="Utánkövetés esedékes" value={due.length} warn={due.length > 0} />
       </div>
 
+      <Requests requests={requests} templates={templates} canSend={Boolean(sendReady)} />
       <Prospects prospects={prospects} templates={templates} now={now} canSend={Boolean(sendReady)} />
       <Templates templates={templates} />
     </div>
@@ -163,6 +205,109 @@ function Stat({ label, value, sub, warn }: { label: string; value: number; sub?:
         {sub && <span className="ml-1.5 text-sm font-normal text-muted">{sub}</span>}
       </p>
     </div>
+  );
+}
+
+// ---------------------------------------------------------------- pilot requests
+
+function Requests({ requests, templates, canSend }: { requests: Prospect[]; templates: OutreachTemplate[]; canSend: boolean }) {
+  const accept = templates.find((t) => t.purpose === "pilot_accept");
+  const decline = templates.find((t) => t.purpose === "pilot_decline");
+  return (
+    <Section
+      title="Pilot igénylések"
+      description="A főoldal űrlapjáról. Elfogadáskor a meghívókód magától elkészül, és a „Pilot elfogadása” sablonnal mehet a levél; elutasításhoz a „Pilot elutasítása” sablon."
+    >
+      {(!accept || !decline) && (
+        <p className="rounded-xl bg-warning-soft px-4 py-3 text-sm text-warning">
+          {!accept && !decline ? "Még nincs elfogadó és elutasító sablon." : !accept ? "Még nincs elfogadó sablon." : "Még nincs elutasító sablon."} Lent, a Sablonok
+          résznél egy kattintással létrehozhatod őket.
+        </p>
+      )}
+      {requests.length ? (
+        <ul className="flex flex-col gap-3">
+          {requests.map((p) => (
+            <RequestCard key={p.id} p={p} templates={templates} accept={accept} decline={decline} canSend={canSend} />
+          ))}
+        </ul>
+      ) : (
+        <p className="rounded-xl bg-surface px-4 py-6 text-center text-sm text-muted">Nincs új igénylés.</p>
+      )}
+    </Section>
+  );
+}
+
+function RequestCard({
+  p,
+  templates,
+  accept,
+  decline,
+  canSend,
+}: {
+  p: Prospect;
+  templates: OutreachTemplate[];
+  accept: OutreachTemplate | undefined;
+  decline: OutreachTemplate | undefined;
+  canSend: boolean;
+}) {
+  const [mode, setMode] = useState<"accept" | "decline" | null>(null);
+  const [pending, start] = useTransition();
+  const markDeclined = () =>
+    start(async () => {
+      if (!window.confirm(`Elutasítod ${p.fullName} igénylését levél nélkül?`)) return;
+      const r = await updateProspectAction(p.id, { status: "declined" }).catch(actionFailed);
+      toast({ message: r.ok ? "Elutasítva." : r.error });
+    });
+  return (
+    <li className="flex flex-col gap-3 rounded-xl border border-border p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="font-medium text-ink">{p.fullName}</p>
+          <p className="text-sm break-all text-muted">
+            <a href={`mailto:${p.email}`} className="hover:text-ink">
+              {p.email}
+            </a>
+            {p.phone && (
+              <>
+                {" · "}
+                <a href={`tel:${p.phone.replace(/[^\d+]/g, "")}`} className="hover:text-ink">
+                  {p.phone}
+                </a>
+              </>
+            )}
+          </p>
+          {(p.agency || p.city) && <p className="text-sm text-muted">{[p.agency, p.city].filter(Boolean).join(" · ")}</p>}
+        </div>
+        <span className="text-xs text-subtle">{p.requestedAt ? formatDateTime(p.requestedAt) : ""}</span>
+      </div>
+      {p.requestMessage && <p className="rounded-lg bg-surface px-3 py-2 text-sm whitespace-pre-line text-text">{p.requestMessage}</p>}
+      {mode === null ? (
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" onClick={() => setMode("accept")} disabled={!accept}>
+            <Check /> Elfogadás
+          </Button>
+          <Button size="sm" variant="secondary" onClick={() => setMode("decline")} disabled={!decline}>
+            <X /> Elutasítás levéllel
+          </Button>
+          <Button size="sm" variant="ghost" onClick={markDeclined} disabled={pending}>
+            Elutasítás levél nélkül
+          </Button>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-2">
+          <Composer
+            prospect={p}
+            templates={templates}
+            canSend={canSend}
+            initialTemplateId={(mode === "accept" ? accept : decline)?.id}
+            onSent={() => setMode(null)}
+          />
+          <Button size="xs" variant="ghost" className="self-start" onClick={() => setMode(null)}>
+            Mégse
+          </Button>
+        </div>
+      )}
+    </li>
   );
 }
 
@@ -184,9 +329,18 @@ function Templates({ templates }: { templates: OutreachTemplate[] }) {
       description="A {{mező}} helyére küldéskor a kapcsolat adata kerül. Küldés előtt minden levelet látsz és átírhatsz."
       action={
         editing === null && (
-          <Button size="sm" variant="secondary" onClick={() => setEditing("new")}>
-            <Plus /> Új sablon
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {(["pilot_accept", "pilot_decline"] as const)
+              .filter((k) => !templates.some((t) => t.purpose === k))
+              .map((k) => (
+                <Button key={k} size="sm" variant="secondary" onClick={() => setEditing({ id: "", updatedAt: "", ...STARTERS[k] })}>
+                  <Plus /> {purposeLabels[k]} sablon
+                </Button>
+              ))}
+            <Button size="sm" variant="secondary" onClick={() => setEditing("new")}>
+              <Plus /> Új sablon
+            </Button>
+          </div>
         )
       }
     >
@@ -196,7 +350,10 @@ function Templates({ templates }: { templates: OutreachTemplate[] }) {
           {templates.map((t) => (
             <li key={t.id} className="flex items-center gap-3 px-4 py-3">
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium text-ink">{t.name}</p>
+                <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-ink">
+                  {t.name}
+                  {t.purpose && <Badge tone="accent">{purposeLabels[t.purpose]}</Badge>}
+                </p>
                 <p className="truncate text-xs text-muted">{t.subject}</p>
               </div>
               <span className="hidden text-xs text-subtle sm:inline">{formatDate(t.updatedAt)}</span>
@@ -215,7 +372,10 @@ function Templates({ templates }: { templates: OutreachTemplate[] }) {
 }
 
 function TemplateEditor({ template, starter, onDone }: { template: OutreachTemplate | null; starter: boolean; onDone: () => void }) {
-  const init = template ?? (starter ? STARTER : { name: "", subject: "", body: "" });
+  const init = template ?? (starter ? { ...STARTER, purpose: null } : { name: "", subject: "", body: "", purpose: null });
+  // A starter for a purpose arrives without an id: it is saved as new.
+  const id = template?.id || null;
+  const [purpose, setPurpose] = useState<TemplatePurpose | "">(init.purpose ?? "");
   const [name, setName] = useState(init.name);
   const [subject, setSubject] = useState(init.subject);
   const [body, setBody] = useState(init.body);
@@ -224,14 +384,21 @@ function TemplateEditor({ template, starter, onDone }: { template: OutreachTempl
   const insert = (key: string) => setBody((b) => `${b}{{${key}}}`);
   const save = () =>
     start(async () => {
-      const r = await saveTemplateAction(template?.id ?? null, { name, subject, body }).catch(actionFailed);
+      const r = await saveTemplateAction(id, { name, subject, body, purpose: purpose || null }).catch(actionFailed);
       if (!r.ok) return setError(r.error);
       toast({ message: "Sablon mentve." });
       onDone();
     });
   return (
     <div className="flex flex-col gap-3 rounded-xl bg-surface p-4">
-      <div className="grid gap-3 sm:grid-cols-[1fr_2fr]">
+      <div className="grid gap-3 sm:grid-cols-[1fr_1fr_2fr]">
+        <Field label="Használat" htmlFor="tpl-purpose">
+          <Select id="tpl-purpose" value={purpose} onChange={(e) => setPurpose(e.target.value as TemplatePurpose | "")}>
+            <option value="">Megkeresés (általános)</option>
+            <option value="pilot_accept">Pilot igénylés elfogadása</option>
+            <option value="pilot_decline">Pilot igénylés elutasítása</option>
+          </Select>
+        </Field>
         <Field label="Sablon neve" htmlFor="tpl-name">
           <Input id="tpl-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Első megkeresés" />
         </Field>
@@ -279,7 +446,7 @@ function Prospects({ prospects, templates, now, canSend }: { prospects: Prospect
   const [adding, setAdding] = useState<"one" | "paste" | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
-  const isDue = (p: Prospect) => Boolean(p.nextFollowUpAt && Date.parse(p.nextFollowUpAt) <= now && !["signed_up", "not_interested", "bounced"].includes(p.status));
+  const isDue = (p: Prospect) => Boolean(p.nextFollowUpAt && Date.parse(p.nextFollowUpAt) <= now && !["signed_up", "not_interested", "declined", "bounced", "requested"].includes(p.status));
   const counts = useMemo(() => {
     const c: Record<string, number> = { all: prospects.length, due: prospects.filter(isDue).length };
     for (const s of STATUSES) c[s] = prospects.filter((p) => p.status === s).length;
@@ -590,8 +757,20 @@ function ProspectDetail({ p, templates, canSend }: { p: Prospect; templates: Out
   );
 }
 
-function Composer({ prospect, templates, canSend }: { prospect: Prospect; templates: OutreachTemplate[]; canSend: boolean }) {
-  const [templateId, setTemplateId] = useState(templates[0]?.id ?? "");
+function Composer({
+  prospect,
+  templates,
+  canSend,
+  initialTemplateId,
+  onSent,
+}: {
+  prospect: Prospect;
+  templates: OutreachTemplate[];
+  canSend: boolean;
+  initialTemplateId?: string;
+  onSent?: () => void;
+}) {
+  const [templateId, setTemplateId] = useState(initialTemplateId ?? templates.find((t) => !t.purpose)?.id ?? templates[0]?.id ?? "");
   const [draft, setDraft] = useState<{ subject: string; body: string; missing: string[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -610,6 +789,7 @@ function Composer({ prospect, templates, canSend }: { prospect: Prospect; templa
       if (!r.ok) return setError(r.error);
       toast({ message: `Elküldve: ${prospect.fullName}` });
       setDraft(null);
+      onSent?.();
     });
 
   if (!templates.length) return <p className="rounded-xl bg-background px-3 py-2 text-sm text-muted">Küldéshez előbb készíts egy sablont lent.</p>;

@@ -10,11 +10,14 @@ import { getMailbox } from "@/lib/mail/sync";
 // found in the admin's own mailbox (sent from the outreach page, or from
 // Gmail directly, and the replies, once the mailbox sync has stored them).
 
-export const PROSPECT_STATUSES = ["new", "contacted", "replied", "interested", "meeting", "signed_up", "not_interested", "bounced"] as const;
+export const PROSPECT_STATUSES = ["requested", "new", "contacted", "invited", "replied", "interested", "meeting", "signed_up", "not_interested", "declined", "bounced"] as const;
 export type ProspectStatus = (typeof PROSPECT_STATUSES)[number];
 
 export const prospectStatusLabels: Record<ProspectStatus, string> = {
+  requested: "Pilot igénylés",
   new: "Új",
+  invited: "Meghívva",
+  declined: "Elutasítva",
   contacted: "Megkeresve",
   replied: "Válaszolt",
   interested: "Érdeklődik",
@@ -24,7 +27,8 @@ export const prospectStatusLabels: Record<ProspectStatus, string> = {
   bounced: "Hibás cím",
 };
 
-export type OutreachTemplate = { id: string; name: string; subject: string; body: string; updatedAt: string };
+export type TemplatePurpose = "pilot_accept" | "pilot_decline";
+export type OutreachTemplate = { id: string; name: string; subject: string; body: string; purpose: TemplatePurpose | null; updatedAt: string };
 
 export type OutreachMessage = { id: string; direction: "outgoing" | "incoming"; subject: string | null; body: string | null; sentAt: string; templateName: string | null };
 
@@ -45,6 +49,8 @@ export type Prospect = {
   repliedAt: string | null;
   nextFollowUpAt: string | null;
   createdAt: string;
+  requestedAt: string | null;
+  requestMessage: string | null;
   sentCount: number;
   messages: OutreachMessage[];
 };
@@ -121,8 +127,10 @@ export async function syncOutreach(admin: SupabaseClient, user: CurrentUser): Pr
   const lastOut = new Map<string, string>();
   const lastIn = new Map<string, string>();
   for (const part of chunk(ids, 200)) {
-    const { data: msgs } = await admin.from("outreach_messages").select("prospect_id, direction, sent_at").in("prospect_id", part).limit(10_000);
+    const { data: msgs } = await admin.from("outreach_messages").select("prospect_id, direction, sent_at, email_id").in("prospect_id", part).limit(10_000);
     for (const m of msgs ?? []) {
+      // The website request form is logged without an email: it is not a reply.
+      if (m.direction === "incoming" && !m.email_id) continue;
       const map = m.direction === "incoming" ? lastIn : lastOut;
       if (!map.has(m.prospect_id) || map.get(m.prospect_id)! < m.sent_at) map.set(m.prospect_id, m.sent_at);
     }
@@ -164,10 +172,10 @@ export async function listOutreach(): Promise<{ templates: OutreachTemplate[]; p
   });
 
   const [templates, prospects, mailbox] = await Promise.all([
-    admin.from("outreach_templates").select("id, name, subject, body, updated_at").order("created_at"),
+    admin.from("outreach_templates").select("id, name, subject, body, purpose, updated_at").order("created_at"),
     admin
       .from("outreach_prospects")
-      .select("id, full_name, email, phone, agency, city, source, personal_note, notes, status, signup_code_id, last_contacted_at, replied_at, next_follow_up_at, created_at")
+      .select("id, full_name, email, phone, agency, city, source, personal_note, notes, status, signup_code_id, last_contacted_at, replied_at, next_follow_up_at, created_at, requested_at, request_message")
       .order("created_at", { ascending: false })
       .limit(2000),
     getMailbox(user).catch(() => null),
@@ -200,7 +208,7 @@ export async function listOutreach(): Promise<{ templates: OutreachTemplate[]; p
   }
 
   return {
-    templates: (templates.data ?? []).map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body, updatedAt: t.updated_at })),
+    templates: (templates.data ?? []).map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body, purpose: t.purpose ?? null, updatedAt: t.updated_at })),
     prospects: rows.map((p) => {
       const msgs = messages.get(p.id) ?? [];
       const code = p.signup_code_id ? codes.get(p.signup_code_id) : undefined;
@@ -221,6 +229,8 @@ export async function listOutreach(): Promise<{ templates: OutreachTemplate[]; p
         repliedAt: p.replied_at,
         nextFollowUpAt: p.next_follow_up_at,
         createdAt: p.created_at,
+        requestedAt: p.requested_at,
+        requestMessage: p.request_message,
         sentCount: msgs.filter((m) => m.direction === "outgoing").length,
         messages: msgs,
       };
