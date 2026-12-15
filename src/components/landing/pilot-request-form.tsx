@@ -59,8 +59,8 @@ export function PilotRequestForm() {
       <Field label="Város (nem kötelező)" htmlFor="pilot-city">
         <Input id="pilot-city" name="city" autoComplete="address-level2" defaultValue={v.city} />
       </Field>
-      <Field label="Mire használnád? (nem kötelező)" htmlFor="pilot-message">
-        <Textarea id="pilot-message" name="message" rows={3} defaultValue={v.message} placeholder="Pl. egyedül dolgozom, havi 30-40 hívás, főleg eladók…" />
+      <Field label="Mire használnád?" htmlFor="pilot-message">
+        <Textarea id="pilot-message" name="message" required minLength={10} maxLength={2000} rows={3} defaultValue={v.message} placeholder="Pl. egyedül dolgozom, havi 30-40 hívás, főleg eladók…" />
       </Field>
       <label className="flex items-start gap-2.5 text-sm text-text">
         <input type="checkbox" name="consent" required className="mt-0.5 size-4 shrink-0" />

@@ -30,7 +30,7 @@ const schema = z.object({
   phone: opt(50),
   agency: opt(200),
   city: opt(100),
-  message: opt(2000),
+  message: z.string().trim().min(10, "Írd le pár szóban, mire használnád a Flaviót.").max(2000, "Túl hosszú."),
 });
 
 export async function requestPilotAction(_prev: PilotRequestState, form: FormData): Promise<PilotRequestState> {
