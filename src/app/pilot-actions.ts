@@ -2,6 +2,8 @@
 
 import { after } from "next/server";
 import { z } from "zod";
+import { appOrigin } from "@/lib/origin";
+import { adminEmails, autoAcceptPilot, type AutoAcceptResult } from "@/lib/outreach/auto-accept";
 import { pushToUser } from "@/lib/push/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { asBackgroundJob } from "@/lib/supabase/db";
@@ -10,6 +12,8 @@ import { asBackgroundJob } from "@/lib/supabase/db";
 // writes with the service key after its own checks: a hidden trap field, a
 // minimum fill time, a cap on requests per hour, and one request per address
 // a day. The request joins the admin's outreach contacts (Admin → Megkeresések).
+// While automatic slots last (the first 10 by default), the invite goes out at
+// once; the rest wait for the admin's review.
 
 export type PilotRequestState = { ok: true } | { ok: false; error: string; fields?: Record<string, string> } | null;
 
@@ -68,6 +72,7 @@ export async function requestPilotAction(_prev: PilotRequestState, form: FormDat
   if (existing?.requested_at && now.getTime() - Date.parse(existing.requested_at) < DAY) return { ok: true };
 
   let prospectId: string;
+  let waiting = true;
   if (existing) {
     const { error } = await admin
       .from("outreach_prospects")
@@ -83,6 +88,7 @@ export async function requestPilotAction(_prev: PilotRequestState, form: FormDat
       .eq("id", existing.id);
     if (error) return failed(fields, error.code);
     prospectId = existing.id;
+    waiting = ["requested", "new", "contacted", "replied", "interested", "not_interested", "declined"].includes(existing.status);
   } else {
     const { data, error } = await admin
       .from("outreach_prospects")
@@ -112,8 +118,17 @@ export async function requestPilotAction(_prev: PilotRequestState, form: FormDat
   });
   if (logError) console.error("pilot request log failed", logError.code);
 
-  // A phone notification for the admin, after the answer has gone back.
-  after(() => notifyAdmins(admin, d.fullName, d.agency).catch((e) => console.error("pilot request push failed", e instanceof Error ? e.message : e)));
+  // After the answer has gone back: the automatic invite while slots last, then a phone notification for the admin.
+  const origin = await appOrigin().catch(() => "https://www.flavio.hu");
+  after(async () => {
+    const auto: AutoAcceptResult = waiting
+      ? await autoAcceptPilot(admin, prospectId, origin).catch((e) => {
+          console.error("pilot auto-accept failed", e instanceof Error ? e.message : e);
+          return { sent: false, reason: "send_failed" } as const;
+        })
+      : { sent: false, reason: "not_requested" };
+    await notifyAdmins(admin, d.fullName, d.agency, auto).catch((e) => console.error("pilot request push failed", e instanceof Error ? e.message : e));
+  });
   return { ok: true };
 }
 
@@ -122,16 +137,24 @@ function failed(fields: Record<string, string>, code: string | undefined): Pilot
   return { ok: false, error: "Az igénylést most nem sikerült elküldeni. Próbáld újra pár perc múlva.", fields };
 }
 
-async function notifyAdmins(admin: NonNullable<ReturnType<typeof createAdminClient>>, name: string, agency: string | null) {
-  const emails = (process.env.ADMIN_EMAILS ?? "")
-    .split(",")
-    .map((e) => e.trim().toLowerCase())
-    .filter(Boolean);
+const AUTO_NOTES: Partial<Record<AutoAcceptResult extends { reason: infer R } ? R & string : never, string>> = {
+  no_template: "Nincs „Pilot elfogadása” sablon, ezért nem ment ki automatikusan.",
+  no_mailbox: "A postafiókod nincs csatlakoztatva, ezért nem ment ki automatikusan.",
+  send_failed: "Az automatikus meghívó nem ment ki, nézd meg.",
+  missing_fields: "A sablonban kitöltetlen mező maradt, ezért nem ment ki automatikusan.",
+};
+
+async function notifyAdmins(admin: NonNullable<ReturnType<typeof createAdminClient>>, name: string, agency: string | null, auto: AutoAcceptResult) {
+  const emails = adminEmails();
   if (!emails.length) return;
+  const who = agency ? `${name} (${agency})` : name;
+  const note = auto.sent ? null : AUTO_NOTES[auto.reason as keyof typeof AUTO_NOTES];
+  const title = auto.sent ? "Új pilot: meghívó elküldve" : "Új pilot igénylés";
+  const body = auto.sent ? `${who} automatikusan megkapta a meghívókódot.` : note ? `${who} – ${note}` : who;
   const { data } = await admin.from("profiles").select("id").in("email", emails);
   await asBackgroundJob(admin, async () => {
     for (const p of data ?? []) {
-      await pushToUser(p.id, { title: "Új pilot igénylés", body: agency ? `${name} (${agency})` : name, url: "/admin?tab=megkeresesek", tag: "pilot-request" });
+      await pushToUser(p.id, { title, body, url: "/admin?tab=megkeresesek", tag: "pilot-request" });
     }
   });
 }

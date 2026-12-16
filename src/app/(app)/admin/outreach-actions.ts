@@ -2,14 +2,13 @@
 
 import { refresh } from "next/cache";
 import { z } from "zod";
-import { newSignupCode } from "@/lib/admin";
 import { syncMailboxes } from "@/lib/mail/sync";
 import { sendPlainEmail } from "@/lib/mail/send";
 import { appOrigin } from "@/lib/origin";
 import { outreachAdmin, PROSPECT_STATUSES, syncOutreach } from "@/lib/outreach/data";
 import { fieldValues, parseProspectLines, renderTemplate, usedFields } from "@/lib/outreach/template";
+import { codeFor, loadProspect } from "@/lib/outreach/prospect";
 import { zonedLocalToUtc } from "@/lib/i18n/timezone";
-import type { SupabaseClient } from "@supabase/supabase-js";
 
 type Result = { ok: true } | { ok: false; error: string };
 const DENIED = { ok: false as const, error: "Ehhez nincs jogosultságod." };
@@ -165,39 +164,6 @@ export async function deleteProspectAction(id: string): Promise<Result> {
 
 // ---------------------------------------------------------------- sending
 
-type ProspectRow = { id: string; full_name: string; email: string; agency: string | null; city: string | null; personal_note: string | null; status: string; signup_code_id: string | null };
-
-async function loadProspect(admin: SupabaseClient, id: string) {
-  const { data } = await admin
-    .from("outreach_prospects")
-    .select("id, full_name, email, agency, city, personal_note, status, signup_code_id")
-    .eq("id", id)
-    .maybeSingle();
-  return data as ProspectRow | null;
-}
-
-/** The prospect's sign-up code; made (not locked to an address, 60 days) on first need. */
-async function codeFor(admin: SupabaseClient, p: ProspectRow): Promise<string | null> {
-  if (p.signup_code_id) {
-    const { data } = await admin.from("signup_codes").select("code").eq("id", p.signup_code_id).maybeSingle();
-    if (data) return data.code;
-  }
-  for (let i = 0; i < 3; i++) {
-    const code = newSignupCode();
-    const { data, error } = await admin
-      .from("signup_codes")
-      .insert({ code, note: `Megkeresés: ${p.full_name}`.slice(0, 200), email: null })
-      .select("id")
-      .single();
-    if (!error) {
-      await admin.from("outreach_prospects").update({ signup_code_id: data.id }).eq("id", p.id);
-      return code;
-    }
-    if (error.code !== "23505") break;
-  }
-  return null;
-}
-
 export type Preview = { ok: true; to: string; subject: string; body: string; missing: string[] } | { ok: false; error: string };
 
 /** The template filled in for one prospect, to read and edit before sending. */
@@ -271,6 +237,29 @@ function nextStatus(current: string, purpose: string | null): string {
   if (purpose === "pilot_accept") return current === "signed_up" ? current : "invited";
   if (purpose === "pilot_decline") return "declined";
   return current === "new" || current === "requested" ? "contacted" : current;
+}
+
+const autoAcceptSchema = z.object({
+  enabled: z.boolean(),
+  limit: z.number().int().min(0, "Legalább 0.").max(1000, "Legfeljebb 1000."),
+  /** Start counting again from zero. */
+  resetUsed: z.boolean().default(false),
+});
+
+/** Automatic invites for website pilot requests: switch, how many, start over. */
+export async function saveAutoAcceptAction(input: z.input<typeof autoAcceptSchema>): Promise<Result> {
+  const ctx = await outreachAdmin();
+  if (!ctx) return DENIED;
+  const parsed = autoAcceptSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
+  const { enabled, limit, resetUsed } = parsed.data;
+  const { error } = await ctx.admin
+    .from("outreach_settings")
+    .update({ auto_accept_enabled: enabled, auto_accept_limit: limit, ...(resetUsed ? { auto_accept_used: 0 } : {}) })
+    .eq("id", true);
+  if (error) return FAILED;
+  refresh();
+  return { ok: true };
 }
 
 /** "Frissítés": fetch new mail now, then match replies and sign-ups. */

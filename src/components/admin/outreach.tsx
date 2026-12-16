@@ -9,6 +9,7 @@ import {
   importProspectsAction,
   previewOutreachAction,
   refreshOutreachAction,
+  saveAutoAcceptAction,
   saveProspectAction,
   saveTemplateAction,
   sendOutreachAction,
@@ -22,7 +23,7 @@ import { actionFailed } from "@/lib/action-failed";
 import { cn } from "@/lib/cn";
 import { formatDate, formatDateTime } from "@/lib/i18n/format";
 import { utcToZonedLocal } from "@/lib/i18n/timezone";
-import type { OutreachTemplate, Prospect, ProspectStatus, TemplatePurpose } from "@/lib/outreach/data";
+import type { AutoAccept, OutreachTemplate, Prospect, ProspectStatus, TemplatePurpose } from "@/lib/outreach/data";
 import { OUTREACH_FIELDS } from "@/lib/outreach/template";
 
 // Mirrors of the server's lists (that module is server-only).
@@ -127,12 +128,14 @@ export function OutreachTab({
   templates,
   prospects,
   mailbox,
+  autoAccept,
   syncError,
   now,
 }: {
   templates: OutreachTemplate[];
   prospects: Prospect[];
   mailbox: { address: string; canSend: boolean; status: string } | null;
+  autoAccept: AutoAccept | null;
   syncError: boolean;
   now: number;
 }) {
@@ -189,7 +192,7 @@ export function OutreachTab({
         <Stat label="Utánkövetés esedékes" value={due.length} warn={due.length > 0} />
       </div>
 
-      <Requests requests={requests} templates={templates} canSend={Boolean(sendReady)} />
+      <Requests requests={requests} templates={templates} canSend={Boolean(sendReady)} autoAccept={autoAccept} autoInvited={prospects.filter((p) => p.autoInvitedAt)} />
       <Prospects prospects={prospects} templates={templates} now={now} canSend={Boolean(sendReady)} />
       <Templates templates={templates} />
     </div>
@@ -210,7 +213,19 @@ function Stat({ label, value, sub, warn }: { label: string; value: number; sub?:
 
 // ---------------------------------------------------------------- pilot requests
 
-function Requests({ requests, templates, canSend }: { requests: Prospect[]; templates: OutreachTemplate[]; canSend: boolean }) {
+function Requests({
+  requests,
+  templates,
+  canSend,
+  autoAccept,
+  autoInvited,
+}: {
+  requests: Prospect[];
+  templates: OutreachTemplate[];
+  canSend: boolean;
+  autoAccept: AutoAccept | null;
+  autoInvited: Prospect[];
+}) {
   const accept = templates.find((t) => t.purpose === "pilot_accept");
   const decline = templates.find((t) => t.purpose === "pilot_decline");
   return (
@@ -218,6 +233,7 @@ function Requests({ requests, templates, canSend }: { requests: Prospect[]; temp
       title="Pilot igénylések"
       description="A főoldal űrlapjáról. Elfogadáskor a meghívókód magától elkészül, és a „Pilot elfogadása” sablonnal mehet a levél; elutasításhoz a „Pilot elutasítása” sablon."
     >
+      {autoAccept && <AutoAcceptSettings key={`${autoAccept.enabled}-${autoAccept.limit}-${autoAccept.used}`} s={autoAccept} hasTemplate={Boolean(accept)} canSend={canSend} invited={autoInvited} />}
       {(!accept || !decline) && (
         <p className="rounded-xl bg-warning-soft px-4 py-3 text-sm text-warning">
           {!accept && !decline ? "Még nincs elfogadó és elutasító sablon." : !accept ? "Még nincs elfogadó sablon." : "Még nincs elutasító sablon."} Lent, a Sablonok
@@ -234,6 +250,69 @@ function Requests({ requests, templates, canSend }: { requests: Prospect[]; temp
         <p className="rounded-xl bg-surface px-4 py-6 text-center text-sm text-muted">Nincs új igénylés.</p>
       )}
     </Section>
+  );
+}
+
+function AutoAcceptSettings({ s, hasTemplate, canSend, invited }: { s: AutoAccept; hasTemplate: boolean; canSend: boolean; invited: Prospect[] }) {
+  const [enabled, setEnabled] = useState(s.enabled);
+  const [limit, setLimit] = useState(String(s.limit));
+  const [open, setOpen] = useState(false);
+  const [pending, start] = useTransition();
+  const left = Math.max(s.limit - s.used, 0);
+  const save = (resetUsed = false) =>
+    start(async () => {
+      if (resetUsed && !window.confirm("Újrakezded a számlálást? Ezután újra az első igénylések kapnak automatikusan meghívót.")) return;
+      const r = await saveAutoAcceptAction({ enabled, limit: Number(limit) || 0, resetUsed }).catch(actionFailed);
+      toast({ message: r.ok ? "Mentve." : r.error });
+    });
+  const active = s.enabled && left > 0;
+  return (
+    <div className="flex flex-col gap-3 rounded-xl bg-surface px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-text">
+          <b className="text-ink">Automatikus meghívó:</b>{" "}
+          {!s.enabled
+            ? "kikapcsolva, minden igénylést te bírálsz el."
+            : left > 0
+              ? `az első ${s.limit} igénylő azonnal megkapja a kódot e-mailben. Eddig ${s.used} ment ki, még ${left} van hátra; utána te bírálod el őket.`
+              : `mind a ${s.limit} automatikus meghívó kiment. Az újakat te bírálod el.`}
+        </p>
+        <Button size="xs" variant="ghost" onClick={() => setOpen((o) => !o)}>
+          {open ? "Bezárás" : "Beállítás"}
+        </Button>
+      </div>
+      {active && (!hasTemplate || !canSend) && (
+        <p className="text-sm text-warning">
+          {!hasTemplate ? "Kell hozzá egy „Pilot elfogadása” sablon" : "Kell hozzá egy csatlakoztatott, küldésre jogosult postafiók"} – addig az igénylések
+          ide kerülnek, elbírálásra.
+        </p>
+      )}
+      {open && (
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="flex items-center gap-2 text-sm text-text">
+            <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} className="size-4 accent-ink" /> Bekapcsolva
+          </label>
+          <Field label="Hány igénylő kapjon automatikusan" htmlFor="auto-limit">
+            <Input id="auto-limit" type="number" min={0} max={1000} value={limit} onChange={(e) => setLimit(e.target.value)} className="w-28" />
+          </Field>
+          <Button size="sm" onClick={() => save()} disabled={pending}>
+            Mentés
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => save(true)} disabled={pending || s.used === 0}>
+            Számláló nullázása
+          </Button>
+        </div>
+      )}
+      {open && invited.length > 0 && (
+        <ul className="flex flex-col gap-1 text-sm text-muted">
+          {invited.map((p) => (
+            <li key={p.id}>
+              {p.fullName} · {p.email} · {p.autoInvitedAt ? formatDateTime(p.autoInvitedAt) : ""}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 

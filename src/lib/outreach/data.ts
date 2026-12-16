@@ -51,6 +51,8 @@ export type Prospect = {
   createdAt: string;
   requestedAt: string | null;
   requestMessage: string | null;
+  /** When the website request got its invite automatically (one of the first N). */
+  autoInvitedAt: string | null;
   sentCount: number;
   messages: OutreachMessage[];
 };
@@ -161,7 +163,17 @@ export async function syncOutreach(admin: SupabaseClient, user: CurrentUser): Pr
   return inserts.length;
 }
 
-export async function listOutreach(): Promise<{ templates: OutreachTemplate[]; prospects: Prospect[]; mailbox: { address: string; canSend: boolean; status: string } | null; syncError: boolean; now: number } | null> {
+/** Automatic invites for website pilot requests: on/off, how many in all, how many went out. */
+export type AutoAccept = { enabled: boolean; limit: number; used: number };
+
+export async function listOutreach(): Promise<{
+  templates: OutreachTemplate[];
+  prospects: Prospect[];
+  mailbox: { address: string; canSend: boolean; status: string } | null;
+  autoAccept: AutoAccept | null;
+  syncError: boolean;
+  now: number;
+} | null> {
   const ctx = await outreachAdmin();
   if (!ctx) return null;
   const { admin, user } = ctx;
@@ -171,14 +183,15 @@ export async function listOutreach(): Promise<{ templates: OutreachTemplate[]; p
     syncError = true;
   });
 
-  const [templates, prospects, mailbox] = await Promise.all([
+  const [templates, prospects, mailbox, settings] = await Promise.all([
     admin.from("outreach_templates").select("id, name, subject, body, purpose, updated_at").order("created_at"),
     admin
       .from("outreach_prospects")
-      .select("id, full_name, email, phone, agency, city, source, personal_note, notes, status, signup_code_id, last_contacted_at, replied_at, next_follow_up_at, created_at, requested_at, request_message")
+      .select("id, full_name, email, phone, agency, city, source, personal_note, notes, status, signup_code_id, last_contacted_at, replied_at, next_follow_up_at, created_at, requested_at, request_message, auto_invited_at")
       .order("created_at", { ascending: false })
       .limit(2000),
     getMailbox(user).catch(() => null),
+    admin.from("outreach_settings").select("auto_accept_enabled, auto_accept_limit, auto_accept_used").maybeSingle(),
   ]);
   if (templates.error) throw new Error(`Failed to load templates: ${templates.error.message}`);
   if (prospects.error) throw new Error(`Failed to load prospects: ${prospects.error.message}`);
@@ -231,11 +244,15 @@ export async function listOutreach(): Promise<{ templates: OutreachTemplate[]; p
         createdAt: p.created_at,
         requestedAt: p.requested_at,
         requestMessage: p.request_message,
+        autoInvitedAt: p.auto_invited_at,
         sentCount: msgs.filter((m) => m.direction === "outgoing").length,
         messages: msgs,
       };
     }),
     mailbox: mailbox ? { address: mailbox.email_address, canSend: mailbox.can_send, status: mailbox.status } : null,
+    autoAccept: settings.data
+      ? { enabled: settings.data.auto_accept_enabled, limit: settings.data.auto_accept_limit, used: settings.data.auto_accept_used }
+      : null,
     syncError,
     now: Date.now(),
   };
