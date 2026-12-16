@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
+import { paymentsEnabled } from "@/lib/billing/access";
 import { setCancelAtPeriodEnd, startCheckout } from "@/lib/billing/data";
 import { createClient } from "@/lib/supabase/server";
 
@@ -28,6 +29,7 @@ const detailsSchema = z.object({
 export async function checkoutAction(_: BillingActionState, formData: FormData): Promise<BillingActionState> {
   const user = await getCurrentUser();
   if (!canPay(user.organization.role)) return { error: "Az előfizetést a munkaterület tulajdonosa vagy egy admin intézheti." };
+  if (!paymentsEnabled()) return { error: "Előfizetni most nem lehet: a Flavio meghívókóddal használható." };
   const fields = Object.fromEntries(["name", "email", "zip", "city", "street", "taxId"].map((k) => [k, String(formData.get(k) ?? "")]));
   const parsed = detailsSchema.safeParse(fields);
   if (!parsed.success) return { error: parsed.error.issues[0].message, fields };

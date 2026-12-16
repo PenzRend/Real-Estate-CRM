@@ -97,10 +97,13 @@ export async function signUp(_: AuthFormState, formData: FormData): Promise<Auth
 
   const next = safePath(formData.get("next"), "/dashboard");
   const supabase = await createClient();
-  // A code is optional: a valid one gives 30 free days, without one the
-  // account starts at the payment page. A mistyped code is caught here, so
+  // A code is required, except for a team invite (the new member joins a
+  // workspace that already has access). A mistyped code is caught here, so
   // nobody loses their trial to a typo (the sign-up trigger checks it again).
+  // Without a code the account could only reach the payment page, which
+  // accepts nothing but a code while payments are off.
   const code = parsed.data.signup_code;
+  if (!code && !next.startsWith("/invite/")) return { error: "A regisztrációhoz meghívókód kell. Kérj egyet a flavio.hu oldalon.", values };
   if (code) {
     const { data: status } = await supabase.rpc("signup_code_status", { p_code: code, p_email: parsed.data.email });
     if (status !== "open") return { error: codeErrors[status as string] ?? codeErrors.unknown, values };

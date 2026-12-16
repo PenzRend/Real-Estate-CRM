@@ -16,11 +16,8 @@ import {
 } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Suspense, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Logo } from "@/components/app-shell/logo";
-import { BarionLogos } from "@/components/billing/barion-logos";
-import { publicPlan } from "@/lib/billing/public-plan";
-import { formatNumber } from "@/lib/i18n/format";
 import { AssistantMock, CaptureMock, MatchMock } from "@/components/landing/mockups";
 import { PilotRequestForm } from "@/components/landing/pilot-request-form";
 import { ButtonLink } from "@/components/ui/button";
@@ -176,11 +173,11 @@ const faqs = [
   },
   {
     q: "Mennyibe kerül?",
-    a: "Ingatlanosonként havi előfizetés, éves fizetésnél két hónap ingyen. Meghívókóddal az első 30 nap ingyenes, és bármikor lemondhatod. Az aktuális árat fent, az Árak résznél látod.",
+    a: "A 30 napos pilot ingyenes, kártya nélkül. A pilot után a folytatásról és az árról személyesen egyeztetünk; semmi nem fordul át magától fizetősbe.",
   },
   {
     q: "Hogyan tudok regisztrálni?",
-    a: "Igényeld a 30 napos pilotot lent az oldalon: meghívókódot küldünk, azzal regisztrálva az első 30 nap ingyenes, kártya nélkül. Előfizetéssel kód nélkül is regisztrálhatsz. Ha egy kollégád meghív a csapatába, az iroda előfizetésével dolgozol.",
+    a: "Igényeld a 30 napos pilotot lent az oldalon: meghívókódot küldünk, azzal regisztrálva az első 30 nap ingyenes, kártya nélkül. Regisztrálni most csak meghívókóddal lehet. Ha egy kollégád meghív a csapatába, az ő munkaterületén dolgozol.",
   },
 ];
 
@@ -202,7 +199,7 @@ function StructuredData() {
       inLanguage: "hu",
       audience: { "@type": "BusinessAudience", audienceType: "Ingatlanközvetítők" },
       featureList: features.map((f) => f.title),
-      offers: { "@type": "Offer", priceCurrency: "HUF", description: "Havi vagy éves előfizetés ingatlanosonként; meghívókóddal 30 nap ingyenes próbaidő" },
+      offers: { "@type": "Offer", price: 0, priceCurrency: "HUF", description: "30 napos ingyenes pilot meghívókóddal" },
       image: `${url}/opengraph-image`,
     },
     {
@@ -214,68 +211,6 @@ function StructuredData() {
   ];
   // "<" escaped so text can never close the script tag.
   return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(data).replace(/</g, "\\u003c") }} />;
-}
-
-const included = [
-  "Ügyfelek, ingatlanok, megtekintések, teendők és ügyletek",
-  "AI-kitöltés diktálásból, párosítás, AI-asszisztens",
-  "Gmail- és Outlook-levelezés, naptár",
-  "Szerződés- és dokumentumtervezetek, ügyfél-azonosítás",
-  "Csapat: közös munkaterület az irodának",
-];
-
-async function Pricing() {
-  const plan = await publicPlan();
-  if (!plan) {
-    return <p className="mt-10 text-center text-muted">Az árakat most nem tudjuk betölteni. Az Előfizetés oldalon, regisztráció után mindig látod.</p>;
-  }
-  const saving = plan.priceMonth * 12 - plan.priceYear;
-  return (
-    <div className="mt-10 rounded-3xl border border-border p-7 sm:p-9">
-      <div className="flex flex-col justify-between gap-6 sm:flex-row sm:items-end">
-        <div>
-          <h3 className="text-[19px]">{plan.name} előfizetés</h3>
-          <p className="mt-1 text-sm text-muted">Ingatlanosonként; a munkaterület minden tagja egy hely.</p>
-        </div>
-        <div className="flex gap-6 whitespace-nowrap tabular-nums">
-          <div>
-            <p className="text-[28px] leading-none text-ink">{formatNumber(plan.priceMonth)} Ft</p>
-            <p className="mt-1 text-sm text-muted">/ fő / hó</p>
-          </div>
-          <div>
-            <p className="text-[28px] leading-none text-ink">{formatNumber(plan.priceYear)} Ft</p>
-            <p className="mt-1 text-sm text-muted">/ fő / év{saving > 0 && <span className="text-success">, {formatNumber(saving)} Ft megtakarítás</span>}</p>
-          </div>
-        </div>
-      </div>
-      <ul className="mt-7 grid gap-2 text-[15px] text-text sm:grid-cols-2">
-        {included.map((i) => (
-          <li key={i} className="flex gap-2">
-            <span aria-hidden className="text-accent">✓</span>
-            {i}
-          </li>
-        ))}
-        <li className="flex gap-2">
-          <span aria-hidden className="text-accent">✓</span>
-          AI-funkciók fejenként napi {formatNumber(plan.aiDailyPerSeat)} kérésig
-        </li>
-      </ul>
-      <p className="mt-7 text-sm text-muted">
-        A feltüntetett árak végösszegek (alanyi adómentes, áfát nem számítunk fel). A díjat havonta vagy évente, előre vonjuk le a bankkártyádról;
-        bármikor lemondhatod, a kifizetett időszak végéig használhatod. Meghívókóddal az első 30 nap ingyenes. Részletek az{" "}
-        <Link href="/aszf" className="underline underline-offset-2 hover:text-ink">
-          ÁSZF-ben
-        </Link>
-        .
-      </p>
-      <div className="mt-7 flex flex-col justify-between gap-6 sm:flex-row sm:items-end">
-        <BarionLogos />
-        <ButtonLink href={SIGNUP} className="shrink-0">
-          Előfizetek <ArrowRight className="size-4" />
-        </ButtonLink>
-      </div>
-    </div>
-  );
 }
 
 export default function LandingPage() {
@@ -292,7 +227,6 @@ export default function LandingPage() {
               ["#hogyan", "Hogyan működik"],
               ["#biztonsag", "Biztonság"],
               ["#pilot", "Pilot"],
-              ["#arak", "Árak"],
               ["#gyik", "GYIK"],
             ].map(([href, label]) => (
               <a key={href} href={href} className="rounded-full px-3 py-1.5 hover:bg-surface">
@@ -558,17 +492,6 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* Pricing */}
-        <section id="arak" className="scroll-mt-24 mx-auto max-w-3xl px-4 pb-24 sm:px-6 sm:pb-32">
-          <div className="text-center">
-            <Eyebrow>Árak</Eyebrow>
-            <h2 className="mt-5 text-[32px] leading-tight sm:text-[48px]">Egy csomag, minden benne van</h2>
-          </div>
-          <Suspense fallback={<div className="mt-10 h-80 rounded-3xl border border-border" />}>
-            <Pricing />
-          </Suspense>
-        </section>
-
         {/* FAQ */}
         <section id="gyik" className="scroll-mt-24 mx-auto max-w-3xl px-4 pb-24 sm:px-6 sm:pb-32">
           <div className="text-center">
@@ -619,7 +542,6 @@ export default function LandingPage() {
         <nav className="flex flex-wrap justify-center gap-x-5 gap-y-2">
           <a href="#funkciok" className="hover:text-ink">Funkciók</a>
           <a href="#pilot" className="hover:text-ink">Pilot</a>
-          <a href="#arak" className="hover:text-ink">Árak</a>
           <a href="#gyik" className="hover:text-ink">GYIK</a>
           <Link href="/login" className="hover:text-ink">Belépés</Link>
           <Link href="/aszf" className="hover:text-ink">ÁSZF</Link>

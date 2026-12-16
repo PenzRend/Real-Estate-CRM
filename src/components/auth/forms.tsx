@@ -138,10 +138,11 @@ export function SignupForm({ next, email, code }: { next?: string; email?: strin
         <PasswordInput id="confirm" name="confirm" autoComplete="new-password" required />
       </Field>
       {!invited && (
-        <Field label="Meghívókód (ha van)" htmlFor="signup_code" hint="Kóddal 30 napig ingyenes. Kód nélkül a regisztráció után előfizetéssel kezdheted.">
+        <Field label="Meghívókód" htmlFor="signup_code" hint="A regisztrációhoz meghívókód kell; vele 30 napig ingyenes. Nincs még? Kérj egyet a flavio.hu oldalon.">
           <Input
             id="signup_code"
             name="signup_code"
+            required
             autoComplete="off"
             autoCapitalize="characters"
             spellCheck={false}

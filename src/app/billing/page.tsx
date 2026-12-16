@@ -5,7 +5,7 @@ import { BillingForms, ManageSubscription, RedeemCodeForm } from "@/components/b
 import { FeatureShowcase } from "@/components/billing/feature-showcase";
 import { PageSuspense } from "@/components/ui/page-suspense";
 import { getCurrentUser } from "@/lib/auth";
-import { daysLeft, hasAccess, statusLabels } from "@/lib/billing/access";
+import { daysLeft, hasAccess, paymentsEnabled, statusLabels } from "@/lib/billing/access";
 import { getPlan, memberCount, workspaceBilling } from "@/lib/billing/data";
 import { chargeAmount } from "@/lib/billing/barion-model";
 import { formatDate, formatNumber } from "@/lib/i18n/format";
@@ -22,12 +22,20 @@ async function BillingContent({ searchParams }: { searchParams: PageProps<"/bill
   const failed = params.sikertelen === "1";
   const pending = params.folyamatban === "1";
   const running = billing.hasCard && (billing.status === "active" || (billing.status === "canceled" && access));
+  // Payments off: only a subscription that already runs is shown (to manage or cancel).
+  const payments = paymentsEnabled();
+  const showPlan = plan && (payments || running);
 
   const status = (() => {
     switch (billing.status) {
       case "pilot":
         return "A pilot idejére ingyenesen használod a Flaviót. Ha ez véget ér, előre szólunk.";
       case "trialing":
+        if (!payments) {
+          return access
+            ? `Még ${daysLeft(billing.trialEndsAt)} napig ingyenesen használod (${formatDate(billing.trialEndsAt)}-ig). A folytatásról előtte személyesen egyeztetünk; az adataid megmaradnak.`
+            : "A 30 napos pilot lejárt. Az adataid megvannak. Írj nekünk az info@flavio.hu címre, és megbeszéljük a folytatást.";
+        }
         return access
           ? `Még ${daysLeft(billing.trialEndsAt)} napig ingyenesen használod (${formatDate(billing.trialEndsAt)}-ig). Utána előfizetéssel folytathatod; az adataid megmaradnak.`
           : "Az ingyenes próbaidő lejárt. Az adataid megvannak: előfizetéssel ott folytathatod, ahol abbahagytad.";
@@ -40,6 +48,11 @@ async function BillingContent({ searchParams }: { searchParams: PageProps<"/bill
       case "canceled":
         return access ? `Lemondtad; ${formatDate(billing.currentPeriodEnd)}-ig még használhatod.` : "Az előfizetés véget ért. Az adataid megvannak: előfizetéssel folytathatod.";
       default:
+        if (!payments) {
+          return canPay
+            ? "A Flavio most meghívókóddal használható. Ha kaptál kódot, váltsd be fent: azzal 30 napig ingyenes. Ha még nincs, kérj egyet a flavio.hu oldalon."
+            : "A munkaterület még nincs aktiválva. A tulajdonos vagy egy admin válthatja be a meghívókódot.";
+        }
         return canPay
           ? "A Flavio használatához válassz előfizetést, vagy ha kaptál meghívókódot, váltsd be fent: azzal 30 napig ingyenes."
           : "A munkaterületnek még nincs előfizetése. A tulajdonos vagy egy admin intézheti, meghívókóddal vagy előfizetéssel.";
@@ -81,9 +94,15 @@ async function BillingContent({ searchParams }: { searchParams: PageProps<"/bill
         )}
       </section>
 
-      {!access && !plan && <FeatureShowcase />}
+      {!access && billing.status === "none" && !payments && (
+        <Link href="/#pilot" className="self-start text-sm font-medium text-ink underline-offset-4 hover:underline">
+          Nincs még kódod? Kérj meghívót →
+        </Link>
+      )}
 
-      {plan && (
+      {!access && !showPlan && <FeatureShowcase />}
+
+      {showPlan && plan && (
         <section className="flex flex-col gap-5 rounded-2xl border border-border p-5">
           <div>
             <h2 className="text-lg">{plan.name}</h2>

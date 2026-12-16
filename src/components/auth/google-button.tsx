@@ -53,7 +53,7 @@ export function GoogleSignIn({ next, codeHint }: { next?: string; codeHint?: boo
         <a href="/adatvedelem" target="_blank" className="font-medium text-ink underline underline-offset-2">
           Adatkezelési tájékoztatót
         </a>
-        .{codeHint && " Meghívókódot a fiók létrehozása után, a fizetési oldalon adhatsz meg."}
+        .{codeHint && " A meghívókódot a fiók létrehozása után kell megadnod."}
       </p>
       <div className="mt-3 flex items-center gap-3 text-xs text-muted">
         <span className="h-px flex-1 bg-border" />

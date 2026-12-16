@@ -20,6 +20,15 @@ export type WorkspaceBilling = {
   details: { name: string; email: string; zip: string; city: string; street: string; taxId: string | null } | null;
 };
 
+/**
+ * New card payments: off until PAYMENTS_ENABLED=1. While off, Flavio is
+ * reached only with an invite code (or a team invite); a subscription that
+ * already runs keeps renewing and can still be cancelled.
+ */
+export function paymentsEnabled() {
+  return process.env.PAYMENTS_ENABLED === "1";
+}
+
 /** A missed payment keeps working this long while the card is fixed. */
 export const PAST_DUE_GRACE_DAYS = 7;
 
