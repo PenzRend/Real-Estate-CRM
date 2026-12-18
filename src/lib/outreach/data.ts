@@ -28,7 +28,7 @@ export const prospectStatusLabels: Record<ProspectStatus, string> = {
   bounced: "Hibás cím",
 };
 
-export type TemplatePurpose = "pilot_accept" | "pilot_decline" | "pilot_selected";
+export type TemplatePurpose = "pilot_accept" | "pilot_decline" | "pilot_selected" | "pilot_received";
 export type OutreachTemplate = { id: string; name: string; subject: string; body: string; purpose: TemplatePurpose | null; updatedAt: string };
 
 export type OutreachMessage = { id: string; direction: "outgoing" | "incoming"; subject: string | null; body: string | null; sentAt: string; templateName: string | null };
@@ -179,6 +179,8 @@ export async function listOutreach(): Promise<{
   mailbox: { address: string; canSend: boolean; status: string } | null;
   autoAccept: AutoAccept | null;
   pilotStart: PilotStart | null;
+  /** Whether the application confirmation can go out (a Brevo key is set). */
+  confirmationReady: boolean;
   syncError: boolean;
   now: number;
 } | null> {
@@ -264,6 +266,7 @@ export async function listOutreach(): Promise<{
       ? { enabled: settings.data.auto_accept_enabled, limit: settings.data.auto_accept_limit, used: settings.data.auto_accept_used }
       : null,
     pilotStart: settings.data ? { at: settings.data.pilot_start_at ?? null } : null,
+    confirmationReady: Boolean(process.env.BREVO_API_KEY),
     syncError,
     now: Date.now(),
   };

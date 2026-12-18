@@ -26,6 +26,7 @@ import { cn } from "@/lib/cn";
 import { formatDate, formatDateTime } from "@/lib/i18n/format";
 import { utcToZonedLocal } from "@/lib/i18n/timezone";
 import type { AutoAccept, OutreachTemplate, PilotStart, Prospect, ProspectStatus, TemplatePurpose } from "@/lib/outreach/data";
+import { PILOT_RECEIVED_STARTER } from "@/lib/outreach/pilot-received";
 import { pilotCodesDue } from "@/lib/outreach/pilot-start";
 import { OUTREACH_FIELDS } from "@/lib/outreach/template";
 
@@ -71,9 +72,10 @@ Orosz Géza
 Flavio – www.flavio.hu`,
 };
 
-const purposeLabels: Record<TemplatePurpose, string> = { pilot_selected: "Pilot kiválasztás", pilot_accept: "Pilot elfogadása", pilot_decline: "Pilot elutasítása" };
+const purposeLabels: Record<TemplatePurpose, string> = { pilot_received: "Pilot visszaigazolás", pilot_selected: "Pilot kiválasztás", pilot_accept: "Pilot elfogadása", pilot_decline: "Pilot elutasítása" };
 
 const STARTERS: Record<TemplatePurpose, { name: string; subject: string; body: string; purpose: TemplatePurpose }> = {
+  pilot_received: { ...PILOT_RECEIVED_STARTER, purpose: "pilot_received" },
   pilot_selected: {
     name: "Pilot kiválasztás",
     purpose: "pilot_selected",
@@ -150,6 +152,7 @@ export function OutreachTab({
   mailbox,
   autoAccept,
   pilotStart,
+  confirmationReady,
   syncError,
   now,
 }: {
@@ -158,6 +161,7 @@ export function OutreachTab({
   mailbox: { address: string; canSend: boolean; status: string } | null;
   autoAccept: AutoAccept | null;
   pilotStart: PilotStart | null;
+  confirmationReady: boolean;
   syncError: boolean;
   now: number;
 }) {
@@ -216,7 +220,7 @@ export function OutreachTab({
         <Stat label="Utánkövetés esedékes" value={due.length} warn={due.length > 0} />
       </div>
 
-      <Requests requests={requests} templates={templates} canSend={Boolean(sendReady)} autoAccept={autoAccept} autoInvited={prospects.filter((p) => p.autoInvitedAt)} />
+      <Requests requests={requests} templates={templates} canSend={Boolean(sendReady)} confirmationReady={confirmationReady} autoAccept={autoAccept} autoInvited={prospects.filter((p) => p.autoInvitedAt)} />
       <SelectedTesters
         key={pilotStart?.at ?? "none"}
         selected={selected}
@@ -248,12 +252,14 @@ function Stat({ label, value, sub, warn }: { label: string; value: number; sub?:
 function Requests({
   requests,
   templates,
+  confirmationReady,
   canSend,
   autoAccept,
   autoInvited,
 }: {
   requests: Prospect[];
   templates: OutreachTemplate[];
+  confirmationReady: boolean;
   canSend: boolean;
   autoAccept: AutoAccept | null;
   autoInvited: Prospect[];
@@ -263,9 +269,14 @@ function Requests({
   return (
     <Section
       title="Pilot igénylések"
-      description="A főoldal űrlapjáról. Kiválasztáskor a „Pilot kiválasztás” sablon megy ki (kód nélkül): bekerült, és mikor indul. A kódot a kezdés napján kapja meg. Elutasításhoz a „Pilot elutasítása” sablon."
+      description="A főoldal űrlapjáról. Jelentkezéskor a Brevón keresztül, a flavio.hu címről visszaigazolást kapnak (a „Pilot visszaigazolás” sablon, vagy a beépített szöveg), benne az elfogadott feltételekkel. Kiválasztáskor a „Pilot kiválasztás” sablon megy ki (kód nélkül): bekerült, és mikor indul. A kódot a kezdés napján kapja meg. Elutasításhoz a „Pilot elutasítása” sablon."
     >
       {autoAccept && <AutoAcceptSettings key={`${autoAccept.enabled}-${autoAccept.limit}-${autoAccept.used}`} s={autoAccept} hasTemplate={Boolean(accept)} canSend={canSend} invited={autoInvited} />}
+      <p className={cn("rounded-xl px-4 py-3 text-sm", confirmationReady ? "bg-surface text-muted" : "bg-warning-soft text-warning")}>
+        {confirmationReady
+          ? `Visszaigazolás: ${templates.some((t) => t.purpose === "pilot_received") ? "a „Pilot visszaigazolás” sablonnal" : "a beépített szöveggel (saját sablont lent hozhatsz létre)"} megy ki minden új jelentkezőnek.`
+          : "A jelentkezők most nem kapnak visszaigazolást: hiányzik a BREVO_API_KEY a Vercel beállításaiból."}
+      </p>
       {(!accept || !decline) && (
         <p className="rounded-xl bg-warning-soft px-4 py-3 text-sm text-warning">
           {!accept && !decline ? "Még nincs kiválasztó és elutasító sablon." : !accept ? "Még nincs kiválasztó sablon." : "Még nincs elutasító sablon."} Lent, a Sablonok
@@ -520,7 +531,7 @@ function Templates({ templates }: { templates: OutreachTemplate[] }) {
       action={
         editing === null && (
           <div className="flex flex-wrap gap-2">
-            {(["pilot_selected", "pilot_accept", "pilot_decline"] as const)
+            {(["pilot_received", "pilot_selected", "pilot_accept", "pilot_decline"] as const)
               .filter((k) => !templates.some((t) => t.purpose === k))
               .map((k) => (
                 <Button key={k} size="sm" variant="secondary" onClick={() => setEditing({ id: "", updatedAt: "", ...STARTERS[k] })}>
@@ -585,6 +596,7 @@ function TemplateEditor({ template, starter, onDone }: { template: OutreachTempl
         <Field label="Használat" htmlFor="tpl-purpose">
           <Select id="tpl-purpose" value={purpose} onChange={(e) => setPurpose(e.target.value as TemplatePurpose | "")}>
             <option value="">Megkeresés (általános)</option>
+            <option value="pilot_received">Pilot visszaigazolás (jelentkezéskor, Brevón át)</option>
             <option value="pilot_selected">Pilot kiválasztás (kód nélkül)</option>
             <option value="pilot_accept">Pilot elfogadása (meghívókóddal, a kezdés napján)</option>
             <option value="pilot_decline">Pilot igénylés elutasítása</option>

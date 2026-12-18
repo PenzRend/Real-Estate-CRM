@@ -34,7 +34,7 @@ const templateSchema = z.object({
   subject: z.string().trim().min(1, "Add meg a tárgyat.").max(300),
   body: z.string().trim().min(1, "Írd meg a levél szövegét.").max(10_000),
   /** Used when selecting, declining or (on the start date) inviting pilot testers (one template each). */
-  purpose: z.enum(["pilot_accept", "pilot_decline", "pilot_selected"]).nullable().default(null),
+  purpose: z.enum(["pilot_accept", "pilot_decline", "pilot_selected", "pilot_received"]).nullable().default(null),
 });
 
 
@@ -230,7 +230,7 @@ export async function sendOutreachAction(input: z.input<typeof sendSchema>): Pro
       status: nextStatus(p.status, tpl.data?.purpose ?? null),
       last_contacted_at: sent.sentAt,
       // A declined request needs no follow-up; a selected one waits for its code on the start date.
-      next_follow_up_at: tpl.data?.purpose === "pilot_decline" || tpl.data?.purpose === "pilot_selected" ? null : new Date(now.getTime() + FOLLOW_UP_DAYS * DAY).toISOString(),
+      next_follow_up_at: ["pilot_decline", "pilot_selected", "pilot_received"].includes(tpl.data?.purpose ?? "") ? null : new Date(now.getTime() + FOLLOW_UP_DAYS * DAY).toISOString(),
     })
     .eq("id", p.id);
   refresh();

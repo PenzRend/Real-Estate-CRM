@@ -15,12 +15,13 @@ go out on 15 Jan at 10:00.
 
 - [x] dev: switch off immediate auto-accept on production (migration `20261218100000_pilot_selection`).
 - [x] dev: homepage and form texts: the pilot starts on 15 January, testers are picked by hand; "egy munkanapon belül" removed, FAQ and steps match.
-- [x] ~~dev: confirmation email right after applying~~ dropped: the form's thank-you message says what happens next.
+- [x] dev: confirmation email right after applying, through Brevo from the flavio.hu domain ("Pilot visszaigazolás" template or built-in text, with a copy of the accepted terms; replies go to info@).
+- [ ] you: Brevo API key into Vercel (`BREVO_API_KEY`, and `.env.local` for dev); check the sender `noreply@flavio.hu` is allowed in Brevo. Until then applicants get no confirmation (Admin shows a warning).
 - [x] dev: Admin "Kiválasztás" sends the "Pilot kiválasztás" email (no code allowed) and marks the applicant "Kiválasztva".
 - [x] dev: codes to all selected testers automatically on 15 Jan 10:00 (start time editable in Admin), plus a "Kódok kiküldése most" button; push to you with the result.
 - [x] ~~dev: "first 10 automatically"~~ decided: no automatic acceptance, you choose every tester.
 - [x] dev: two-step form: page 2 explains what happens and requires the test-product, confidentiality and closing-feedback-call acknowledgments; accepted version and time shown on the application in Admin.
-- [ ] you: create the "Pilot kiválasztás" and "Pilot elfogadása" templates in Admin → Megkeresések → Sablonok (prefilled texts are there).
+- [ ] you: create the "Pilot kiválasztás" and "Pilot elfogadása" templates (and optionally "Pilot visszaigazolás") in Admin → Megkeresések → Sablonok (prefilled texts are there).
 - [ ] you: keep your mailbox connected in Flavio (selection emails and codes go out from it).
 - [ ] you: collect testers (outreach tab, personal contacts) and select about 10.
 - [ ] you: lawyer review of the form's acknowledgment texts (`src/lib/outreach/pilot-terms.ts`).

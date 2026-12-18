@@ -14,6 +14,7 @@ export function pilotCodesDue(startAt: string | null | undefined, now: Date): bo
 export function templatePurposeProblem(purpose: string | null, subject: string, body: string): string | null {
   const fields = usedFields(subject, body);
   const hasCode = fields.includes("kod") || fields.includes("link");
+  if (purpose === "pilot_received" && hasCode) return "A visszaigazoló levélben nem lehet meghívókód: a {{kod}} és a {{link}} a „Pilot elfogadása” (kódküldő) sablonba való.";
   if (purpose === "pilot_selected" && hasCode) return "A kiválasztó levélben még nem lehet meghívókód: a {{kod}} és a {{link}} a „Pilot elfogadása” (kódküldő) sablonba való.";
   if (purpose === "pilot_accept" && !fields.includes("kod")) return "A „Pilot elfogadása” sablon küldi a meghívókódot, ezért kell bele a {{kod}} mező.";
   return null;

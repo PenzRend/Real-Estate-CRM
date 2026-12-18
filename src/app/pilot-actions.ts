@@ -8,6 +8,8 @@ import { pushToUser } from "@/lib/push/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { asBackgroundJob } from "@/lib/supabase/db";
 import { PILOT_ACKS, PILOT_TERMS_VERSION } from "@/lib/outreach/pilot-terms";
+import { pilotReceivedEmail } from "@/lib/outreach/pilot-received";
+import { brevoConfigured, sendBrevoEmail } from "@/lib/email/brevo";
 
 // The landing page's pilot application (two pages: details, then what happens
 // next and the acknowledgments). Anyone can send it, so it
@@ -16,7 +18,8 @@ import { PILOT_ACKS, PILOT_TERMS_VERSION } from "@/lib/outreach/pilot-terms";
 // a day. The request joins the admin's outreach contacts (Admin → Megkeresések)
 // and waits for the admin's review (automatic invites are off by default).
 // The acknowledgments are required, and the accepted wording's version is
-// stored with the request.
+// stored with the request. Someone waiting for review gets a confirmation
+// email through Brevo ("Pilot visszaigazolás" template, or the built-in text).
 
 /** `step`: which page of the form the error belongs to. */
 export type PilotRequestState = { ok: true } | { ok: false; error: string; step?: 1 | 2; fields?: Record<string, string> } | null;
@@ -129,18 +132,55 @@ export async function requestPilotAction(_prev: PilotRequestState, form: FormDat
   });
   if (logError) console.error("pilot request log failed", logError.code);
 
-  // After the answer has gone back: the automatic invite while slots last, then a phone notification for the admin.
+  // After the answer has gone back: the confirmation, the automatic invite while slots last (off by default),
+  // then a phone notification for the admin.
   const origin = await appOrigin().catch(() => "https://www.flavio.hu");
   after(async () => {
+    const confirmed = waiting
+      ? await sendConfirmation(admin, prospectId, { fullName: d.fullName, email: d.email, agency: d.agency, city: d.city }, origin, now).catch((e) => {
+          console.error("pilot confirmation failed", e instanceof Error ? e.message : e);
+          return false;
+        })
+      : null;
     const auto: AutoAcceptResult = waiting
       ? await autoAcceptPilot(admin, prospectId, origin).catch((e) => {
           console.error("pilot auto-accept failed", e instanceof Error ? e.message : e);
           return { sent: false, reason: "send_failed" } as const;
         })
       : { sent: false, reason: "not_requested" };
-    await notifyAdmins(admin, d.fullName, d.agency, auto).catch((e) => console.error("pilot request push failed", e instanceof Error ? e.message : e));
+    await notifyAdmins(admin, d.fullName, d.agency, auto, confirmed).catch((e) => console.error("pilot request push failed", e instanceof Error ? e.message : e));
   });
   return { ok: true };
+}
+
+type Admin = NonNullable<ReturnType<typeof createAdminClient>>;
+
+/** "Megkaptam a jelentkezésed" through Brevo, logged in the contact's history. False: not sent (no key, or Brevo failed). */
+async function sendConfirmation(
+  admin: Admin,
+  prospectId: string,
+  a: { fullName: string; email: string; agency: string | null; city: string | null },
+  origin: string,
+  now: Date,
+): Promise<boolean> {
+  if (!brevoConfigured()) return false;
+  const { data: tpl } = await admin.from("outreach_templates").select("id, subject, body").eq("purpose", "pilot_received").maybeSingle();
+  const mail = pilotReceivedEmail(tpl, a, { origin, acceptedAt: now });
+  const sent = await sendBrevoEmail({ to: { email: a.email, name: a.fullName }, subject: mail.subject, text: mail.text });
+  if (!sent.ok) {
+    console.error("pilot confirmation not sent", sent.error);
+    return false;
+  }
+  const { error } = await admin.from("outreach_messages").insert({
+    prospect_id: prospectId,
+    template_id: mail.usedTemplate ? (tpl?.id ?? null) : null,
+    direction: "outgoing",
+    subject: mail.subject,
+    body: mail.text,
+    sent_at: new Date().toISOString(),
+  });
+  if (error) console.error("pilot confirmation log failed", error.code);
+  return true;
 }
 
 function failed(fields: Record<string, string>, code: string | undefined): PilotRequestState {
@@ -155,13 +195,14 @@ const AUTO_NOTES: Partial<Record<AutoAcceptResult extends { reason: infer R } ? 
   missing_fields: "A sablonban kitöltetlen mező maradt, ezért nem ment ki automatikusan.",
 };
 
-async function notifyAdmins(admin: NonNullable<ReturnType<typeof createAdminClient>>, name: string, agency: string | null, auto: AutoAcceptResult) {
+async function notifyAdmins(admin: Admin, name: string, agency: string | null, auto: AutoAcceptResult, confirmed: boolean | null) {
   const emails = adminEmails();
   if (!emails.length) return;
   const who = agency ? `${name} (${agency})` : name;
   const note = auto.sent ? null : AUTO_NOTES[auto.reason as keyof typeof AUTO_NOTES];
   const title = auto.sent ? "Új pilot: meghívó elküldve" : "Új pilot jelentkezés";
-  const body = auto.sent ? `${who} automatikusan megkapta a meghívókódot.` : note ? `${who} – ${note}` : who;
+  const unconfirmed = confirmed === false ? "A visszaigazoló e-mail nem ment ki (Brevo)." : null;
+  const body = auto.sent ? `${who} automatikusan megkapta a meghívókódot.` : [who, note, unconfirmed].filter(Boolean).join(" – ");
   const { data } = await admin.from("profiles").select("id").in("email", emails);
   await asBackgroundJob(admin, async () => {
     for (const p of data ?? []) {
