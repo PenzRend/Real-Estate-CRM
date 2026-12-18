@@ -15,6 +15,9 @@ import { asBackgroundJob } from "@/lib/supabase/db";
 import { getSummary } from "@/lib/summary/data";
 import { summaryLine, type PeriodKind } from "@/lib/summary/period";
 import { renewSubscriptions } from "@/lib/billing/data";
+import { autoSendKey, type AutomationKey } from "@/lib/automation/consent-model";
+import { usersWithAutomation } from "@/lib/automation/consents";
+import type { EmailTrigger } from "@/lib/email-auto/templates";
 import { jobUser } from "./job-user";
 
 // The background jobs behind /api/cron. Each runs for every workspace with the
@@ -104,7 +107,7 @@ async function sendDueOutbox(admin: SupabaseClient): Promise<number> {
   const until = Date.now() + OUTBOX_BUDGET_MS;
   const { data: due } = await admin
     .from("email_outbox")
-    .select("id, user_id, organization_id, subject, to_email")
+    .select("id, user_id, organization_id, subject, to_email, template_id, approved_at")
     .eq("status", "queued")
     .lte("scheduled_at", new Date().toISOString())
     .order("scheduled_at")
@@ -115,6 +118,17 @@ async function sendDueOutbox(admin: SupabaseClient): Promise<number> {
     const user = await jobUser(admin, m.user_id, m.organization_id);
     if (!user) {
       await admin.from("email_outbox").update({ status: "failed", error: "A küldő már nem tagja a munkaterületnek." }).eq("id", m.id).eq("status", "queued");
+      continue;
+    }
+    // Queued by a rule, not approved by a person: it goes only if the rule is still on, still "Magától megy",
+    // and the sender still allows automatic sending. Otherwise it waits for their approval.
+    if (!m.approved_at && !(await mayStillAutoSend(admin, m))) {
+      await admin
+        .from("email_outbox")
+        .update({ status: "awaiting_approval", error: AUTO_SEND_OFF })
+        .eq("id", m.id)
+        .eq("status", "queued")
+        .is("approved_at", null);
       continue;
     }
     const r = await asBackgroundJob(admin, () => sendOutboxItem(user, m.id)).catch(() => ({ ok: false as const, busy: false }));
@@ -128,9 +142,29 @@ async function sendDueOutbox(admin: SupabaseClient): Promise<number> {
   return sent;
 }
 
+/** The items whose agent switched this automation on (Beállítások → Automatizmusok). */
+async function onlyPermitted<T extends { organizationId: string; agentId: string }>(admin: SupabaseClient, items: T[], key: AutomationKey): Promise<T[]> {
+  const byOrg = new Map<string, string[]>();
+  for (const i of items) byOrg.set(i.organizationId, [...(byOrg.get(i.organizationId) ?? []), i.agentId]);
+  const allowed = new Map<string, Set<string>>();
+  for (const [org, users] of byOrg) allowed.set(org, await usersWithAutomation(admin, org, users, key));
+  return items.filter((i) => allowed.get(i.organizationId)?.has(i.agentId));
+}
+
+const AUTO_SEND_OFF = "Az automatikus küldés nincs engedélyezve (Beállítások → Automatizmusok), ezért ez a levél a jóváhagyásodra vár.";
+
+async function mayStillAutoSend(admin: SupabaseClient, m: { user_id: string; organization_id: string; template_id: string | null }): Promise<boolean> {
+  if (!m.template_id) return false;
+  const { data: t } = await admin.from("email_templates").select("name, body, trigger, mode, active").eq("id", m.template_id).maybeSingle();
+  if (!t || !t.active || t.mode !== "auto") return false;
+  const key = autoSendKey(t.trigger as EmailTrigger, `${t.name}\n${t.body}`);
+  return (await usersWithAutomation(admin, m.organization_id, [m.user_id], key)).has(m.user_id);
+}
+
 /** "Ha régóta nem beszéltünk": clients past the rule's quiet days get one message per quiet spell. */
 async function noContactJob(admin: SupabaseClient, now: Date): Promise<JobResult> {
   const { data: rules } = await admin.from("email_templates").select("organization_id, no_contact_days").eq("active", true).eq("trigger", "no_contact");
+
   let queued = 0;
   for (const rule of rules ?? []) {
     const days = rule.no_contact_days ?? 21;
@@ -144,9 +178,13 @@ async function noContactJob(admin: SupabaseClient, now: Date): Promise<JobResult
       .not("status", "in", "(converted,lost)")
       .lt("last_contacted_at", before)
       .limit(50);
+    // The follow-up runs only for agents who switched "Automatikus ügyfélkövetés" on.
+    const agents = (clients ?? []).map((x) => (x.assigned_to ?? x.created_by) as string | null).filter((x): x is string => !!x);
+    const permitted = await usersWithAutomation(admin, rule.organization_id, agents, "client_follow_up");
     for (const c of clients ?? []) {
       const agent = (c.assigned_to ?? c.created_by) as string | null;
       if (!agent) continue;
+      if (!permitted.has(agent)) continue;
       const user = await jobUser(admin, agent, rule.organization_id);
       if (!user) continue;
       queued += await asBackgroundJob(admin, () => enqueueForEvent(user, "no_contact", { clientId: c.id }, `no-contact:${c.id}:${String(c.last_contacted_at).slice(0, 10)}`)).catch(() => 0);
@@ -231,7 +269,8 @@ export async function runCronJob(admin: SupabaseClient, job: CronJob, now: Date)
 async function sellerReportsJob(admin: SupabaseClient, now: Date): Promise<JobResult> {
   const weekday = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "Europe/Budapest" }).format(now);
   if (weekday !== "Mon") return { sellerReports: "not Monday" };
-  const due = await asBackgroundJob(admin, () => dueWeeklyReports(now));
+  // Only for agents who switched the weekly report on (besides the listing's own switch).
+  const due = await onlyPermitted(admin, await asBackgroundJob(admin, () => dueWeeklyReports(now)), "seller_weekly_report");
   let sent = 0;
   let failed = 0;
   for (const d of due) {
@@ -253,7 +292,8 @@ async function sellerReportsJob(admin: SupabaseClient, now: Date): Promise<JobRe
 
 /** Tomorrow's viewings: a reminder to each client, from the agent who booked it. */
 async function viewingRemindersJob(admin: SupabaseClient, now: Date): Promise<JobResult> {
-  const due = await asBackgroundJob(admin, () => dueReminders(now));
+  // Only for agents who switched reminders on (besides the viewing's own switch).
+  const due = await onlyPermitted(admin, await asBackgroundJob(admin, () => dueReminders(now)), "viewing_reminders");
   let sent = 0;
   let failed = 0;
   for (const d of due) {

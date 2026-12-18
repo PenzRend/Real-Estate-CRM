@@ -275,6 +275,8 @@ export type BookingInput = {
   notes: string | null;
   addToCalendar: boolean;
   inviteClient: boolean;
+  /** An email reminder to the client the day before (sent only if the agent switched viewing reminders on). */
+  clientReminder?: boolean;
   emailId: string | null;
 };
 
@@ -330,6 +332,7 @@ export async function bookViewing(user: CurrentUser, input: BookingInput, now: D
       duration_minutes: input.durationMinutes,
       location: input.location,
       notes: input.notes,
+      client_reminders: input.clientReminder ?? false,
       source_email_id: input.emailId && UUID.test(input.emailId) ? input.emailId : null,
     })
     .select(COLUMNS)

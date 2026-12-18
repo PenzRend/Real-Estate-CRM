@@ -34,6 +34,13 @@ export function IdentificationForm({
   const [kind, setKind] = useState(initialKind);
   const v = { ...initial, ...(state.values ?? {}) };
   const [pep, setPep] = useState(v.pep === "yes" ? "yes" : "no");
+  // Fields the AI filled from photos: the agent must confirm they checked them.
+  const [scanned, setScanned] = useState<string[]>(state.values?.scanned_fields ? state.values.scanned_fields.split(",") : []);
+  const [reviewed, setReviewed] = useState(false);
+  const onReviewed = (checked: boolean) => {
+    setReviewed(checked);
+    for (const name of scanned) document.getElementById(`aml-${name}`)?.classList.toggle("ring-2", !checked);
+  };
   const e = state.errors ?? {};
   const field = (name: string, label: string, props: React.ComponentProps<typeof Input> & { hint?: string } = {}) => {
     const { hint, ...rest } = props;
@@ -67,7 +74,15 @@ export function IdentificationForm({
 
         {kind === "person" ? (
           <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            {canScan && <IdScan clientId={clientId} />}
+            {canScan && (
+              <IdScan
+                clientId={clientId}
+                onScanned={(fields) => {
+                  setScanned((s) => [...new Set([...s, ...fields])]);
+                  setReviewed(false);
+                }}
+              />
+            )}
             {field("full_name", "Családi és utónév")}
             {field("birth_name", "Születési név", { hint: "Ha eltér." })}
             {field("mother_name", "Anyja születési neve")}
@@ -131,6 +146,21 @@ export function IdentificationForm({
             <Textarea id="aml-notes" name="notes" defaultValue={v.notes ?? ""} className="min-h-16" />
           </Field>
         </section>
+
+        {scanned.length > 0 && (
+          <div className={cn("flex flex-col gap-1 rounded-2xl border p-4", e.reviewed && !reviewed ? "border-danger" : "border-accent/40")}>
+            <input type="hidden" name="scanned" value="1" />
+            <input type="hidden" name="scanned_fields" value={scanned.join(",")} />
+            <label className="flex items-start gap-2.5 text-sm text-ink">
+              <input type="checkbox" name="reviewed" required checked={reviewed} onChange={(ev) => onReviewed(ev.target.checked)} className="mt-0.5 size-4 shrink-0 accent-primary" />
+              <span>
+                <b>Az AI által kitöltött adatokat ({scanned.length} mező) az okmánnyal összevetettem</b>, és a hibásakat kijavítottam.
+              </span>
+            </label>
+            <p className="text-xs text-muted">Az AI tévedhet: a mentett adat a te ellenőrzéseden alapul. A rendszer rögzíti, hogy fotóról töltődött ki, és ki ellenőrizte.</p>
+            {e.reviewed && !reviewed && <p className="text-xs text-danger">{e.reviewed}</p>}
+          </div>
+        )}
 
         {e.form && <p className="rounded-xl bg-danger-soft px-3 py-2 text-sm text-danger">{e.form}</p>}
         <div className="flex flex-col gap-2">

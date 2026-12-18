@@ -12,8 +12,8 @@ export const LEGAL = {
 } as const;
 
 /** The legal pages' version: what an account accepted at sign-up. Change it when the ÁSZF or the DPA changes. */
-export const TERMS_VERSION = "2026-12-07";
-export const TERMS_UPDATED = "2026. december 7.";
+export const TERMS_VERSION = "2026-12-18";
+export const TERMS_UPDATED = "2026. december 18.";
 
 export const LEGAL_LINKS = [
   { href: "/aszf", label: "ÁSZF" },

@@ -43,8 +43,22 @@ export async function identificationSummaries(user: CurrentUser, clientIds: stri
 
 export type SaveResult = { ok: true } | { ok: false; errors: Record<string, string> };
 
-export async function saveIdentification(user: CurrentUser, clientId: string, kind: "person" | "company", input: Record<string, unknown>): Promise<SaveResult> {
+/**
+ * Data read from photos by the AI is saved only after the agent confirms they
+ * compared it with the document ("reviewed"); the row records that it came
+ * from a scan, and who checked it when.
+ */
+export const SCAN_REVIEW_REQUIRED = "Az AI által kitöltött adatokat vesd össze az okmánnyal, és pipáld be, hogy megtetted.";
+
+export async function saveIdentification(
+  user: CurrentUser,
+  clientId: string,
+  kind: "person" | "company",
+  input: Record<string, unknown>,
+  scan: { scanned: boolean; reviewed: boolean } = { scanned: false, reviewed: false },
+): Promise<SaveResult> {
   if (!UUID.test(clientId)) return { ok: false, errors: { form: "Ismeretlen ügyfél." } };
+  if (scan.scanned && !scan.reviewed) return { ok: false, errors: { reviewed: SCAN_REVIEW_REQUIRED } };
   const parsed = kind === "company" ? companySchema.safeParse(input) : personSchema.safeParse(input);
   if (!parsed.success) {
     const errors: Record<string, string> = {};
@@ -67,6 +81,9 @@ export async function saveIdentification(user: CurrentUser, clientId: string, ki
     risk: d.pep === "yes" ? "high" : "normal",
     document_expires_on: "document_expires_on" in d && d.document_expires_on ? d.document_expires_on : null,
     verified_on: budapestToday(),
+    source: scan.scanned ? "scan" : "manual",
+    reviewed_at: scan.scanned ? new Date().toISOString() : null,
+    reviewed_by: scan.scanned ? user.id : null,
   };
   const { data: existing } = await supabase.from("client_identifications").select("id").eq("client_id", clientId).maybeSingle();
   const { error } = existing

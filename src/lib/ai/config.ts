@@ -23,11 +23,20 @@ export function llmConfig(): LlmConfig | null {
  * A second OpenAI-compatible provider, used when the main one is out of quota
  * or down. AI_FALLBACK_MODEL may list several models, comma-separated, tried in
  * order: a "latest" alias can be overloaded for hours while its siblings answer.
- * Prod: AI_FALLBACK_MODEL=gemini-3.5-flash,gemini-flash-lite-latest
+ *
+ * The same request (client names, emails, notes) goes to it, so it is used
+ * only when AI_FALLBACK_DPA=1 says the account is a paid one covered by a
+ * data processing agreement. A free tier (e.g. Gemini's, where people may
+ * read the input and EEA apps are not allowed) must never get it: without the
+ * flag the user sees "try again" instead.
  */
+export function fallbackAllowed() {
+  return process.env.AI_FALLBACK_DPA === "1";
+}
+
 export function llmFallbackConfigs(): Extract<LlmConfig, { provider: "openai-compatible" }>[] {
   const { AI_FALLBACK_BASE_URL, AI_FALLBACK_API_KEY, AI_FALLBACK_MODEL } = process.env;
-  if (!AI_FALLBACK_BASE_URL || !AI_FALLBACK_API_KEY || !AI_FALLBACK_MODEL) return [];
+  if (!fallbackAllowed() || !AI_FALLBACK_BASE_URL || !AI_FALLBACK_API_KEY || !AI_FALLBACK_MODEL) return [];
   const baseUrl = AI_FALLBACK_BASE_URL.replace(/\/$/, "");
   return AI_FALLBACK_MODEL.split(",")
     .map((m) => m.trim())

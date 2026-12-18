@@ -16,6 +16,7 @@ beforeEach(() => {
   vi.stubEnv("AI_FALLBACK_BASE_URL", "https://backup.test/v1/");
   vi.stubEnv("AI_FALLBACK_API_KEY", "k2");
   vi.stubEnv("AI_FALLBACK_MODEL", "gemini-flash-latest");
+  vi.stubEnv("AI_FALLBACK_DPA", "1");
 });
 
 afterEach(() => {
@@ -56,6 +57,13 @@ describe("postChat", () => {
       .mockResolvedValueOnce(new Response("{}", { status: 200 }));
     expect((await postChat(primary, () => ({}))).status).toBe(200);
     expect(sentTo().map((c) => c.body.model)).toEqual(["openai/gpt-oss-120b", "gemini-flash-latest", "gemini-3.5-flash", "gemini-flash-lite-latest"]);
+  });
+
+  it("never uses a backup whose account is not marked as covered by a DPA", async () => {
+    vi.stubEnv("AI_FALLBACK_DPA", "");
+    fetchMock.mockResolvedValueOnce(new Response("limit", { status: 429 }));
+    expect((await postChat(primary, () => ({}))).status).toBe(429);
+    expect(sentTo().map((c) => c.url)).toEqual(["https://main.test/v1/chat/completions"]);
   });
 
   it("without a backup configured, returns the 429 as is", async () => {

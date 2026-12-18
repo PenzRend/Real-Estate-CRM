@@ -1,20 +1,17 @@
 import "server-only";
 import { AiError, postWithRetry, readJson } from "@/lib/ai/extract";
+import { idScanConfig } from "./scan-config";
 import { cleanScan, type ScanKind, type ScannedFields } from "./scan-fields";
 
 // Reads an ID card, passport or driving licence (front and back) or an
 // address card from photos, for the identification form. The photos go only
-// to the main AI provider (Groq: no training on customer data), never to the
-// fallback, and are not stored: read, fields returned, discarded.
+// to the dedicated, approved vision provider (see scan-config.ts), never to
+// the chat AI or its fallback, and are not stored: read, fields returned,
+// discarded. The agent checks the fields against the document before saving.
 
-/** The vision model on the main provider. AI_VISION_* overrides it. */
-function visionConfig() {
-  const baseUrl = (process.env.AI_VISION_BASE_URL || process.env.AI_BASE_URL)?.replace(/\/$/, "");
-  const apiKey = process.env.AI_VISION_API_KEY || process.env.AI_API_KEY;
-  const model = process.env.AI_VISION_MODEL || "qwen/qwen3.8-27b";
-  return baseUrl && apiKey ? { baseUrl, apiKey, model } : null;
-}
+const visionConfig = () => idScanConfig(process.env);
 
+/** Whether ID scanning may run now (the page shows the button; the action checks again). */
 export const visionAvailable = () => visionConfig() != null;
 
 const PROMPTS: Record<ScanKind, string> = {
@@ -37,7 +34,7 @@ Do not return the personal identification number (személyi azonosító) or anyt
 
 export async function readIdDocument(kind: ScanKind, images: string[]): Promise<{ fields: ScannedFields; model: string; inputTokens: number; outputTokens: number }> {
   const config = visionConfig();
-  if (!config) throw new AiError("no vision model", "Az okmány beolvasása most nem érhető el. Töltsd ki kézzel.");
+  if (!config) throw new AiError("id scan off", "Az okmány beolvasása most nem érhető el. Töltsd ki kézzel.");
   const res = await postWithRetry(
     `${config.baseUrl}/chat/completions`,
     {
@@ -54,7 +51,9 @@ export async function readIdDocument(kind: ScanKind, images: string[]): Promise<
     45_000,
   );
   if (!res.ok) {
-    console.error("id scan", res.status, (await res.text()).slice(0, 300));
+    // Only the status: a provider's error body can echo what was sent.
+    console.error("id scan", res.status);
+    await res.body?.cancel();
     throw new AiError(`vision ${res.status}`, "Az okmányt most nem sikerült beolvasni. Próbáld újra, vagy töltsd ki kézzel.");
   }
   const body = (await readJson(res)) as { model?: string; usage?: { prompt_tokens?: number; completion_tokens?: number }; choices?: { message?: { content?: string } }[] };

@@ -105,6 +105,13 @@ export function SellerReportCard({
                 <span className="block text-muted">
                   {owner.name} e-mailt kap a megtekintésekről, a vevők visszajelzéseiről (név nélkül) és az ajánlatokról – a te postafiókodból.
                 </span>
+                <span className="block text-xs text-muted">
+                  Csak akkor megy ki, ha a{" "}
+                  <a href="/settings/automatizmusok" className="underline underline-offset-2">
+                    Beállítások → Automatizmusok
+                  </a>{" "}
+                  alatt a heti eladói riportot is bekapcsoltad.
+                </span>
               </span>
             </label>
             <div>

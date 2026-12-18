@@ -1,5 +1,7 @@
 import "server-only";
 import { logActivity } from "@/lib/activity-log";
+import { autoSendKey } from "@/lib/automation/consent-model";
+import { automationAllowed } from "@/lib/automation/consents";
 import type { CurrentUser } from "@/lib/auth";
 import { sendNewEmail } from "@/lib/mail/send";
 import { templateValues } from "@/lib/office-docs/fields";
@@ -127,9 +129,16 @@ export async function enqueueForEvent(user: CurrentUser, trigger: EmailTrigger, 
   const { data: client } = await supabase.from("clients").select("email").eq("id", refs.clientId).eq("organization_id", user.organization.id).maybeSingle();
   if (!client?.email) return 0; // no address: nothing to send
   let queued = 0;
+  // Sending without approval needs the agent's own permission (operational or marketing); otherwise it waits for them.
+  const allowed = new Map<string, boolean>();
+  const mayAutoSend = async (t: EmailTemplate) => {
+    const key = autoSendKey(t.trigger, `${t.name}\n${t.body}`);
+    if (!allowed.has(key)) allowed.set(key, await automationAllowed(user, key));
+    return allowed.get(key)!;
+  };
   for (const t of templates) {
     const msg = await render(user, t, refs);
-    const auto = t.mode === "auto" && !msg.aiMissing;
+    const auto = t.mode === "auto" && !msg.aiMissing && (await mayAutoSend(t));
     const { error } = await supabase.from("email_outbox").insert({
       organization_id: user.organization.id,
       template_id: t.id,

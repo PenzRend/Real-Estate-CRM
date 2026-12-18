@@ -1,4 +1,4 @@
-import { ArrowRight, CalendarDays, Download, History, LogOut, Mail, MessageSquare, Puzzle, ShieldCheck } from "lucide-react";
+import { ArrowRight, CalendarDays, Download, History, LogOut, Mail, MessageSquare, Puzzle, ShieldCheck, Zap } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -28,6 +28,8 @@ import { PageSuspense } from "@/components/ui/page-suspense";
 import { isPlatformAdmin } from "@/lib/admin";
 import { aiUsage } from "@/lib/ai/usage";
 import { getCurrentUser } from "@/lib/auth";
+import { AUTOMATIONS } from "@/lib/automation/consent-model";
+import { listConsents } from "@/lib/automation/consents";
 import { listSubscriptions } from "@/lib/calendar/data";
 import { hasCalendarFeed } from "@/lib/calendar/feed";
 import { isMailCryptoConfigured } from "@/lib/mail/crypto";
@@ -169,6 +171,7 @@ async function SettingsContent() {
     accountMemberships(user).catch(() => []),
     createClient().then((s) => s.auth.getUser()),
   ]);
+  const automationsOn = (await listConsents(user)).states.filter((s) => s.enabled);
   const hasPassword = hasPasswordLogin(authUser.data.user?.app_metadata);
   const deletion = planAccountDeletion(memberships);
   const deletedNames = memberships.filter((m) => deletion.deleteWorkspaces.includes(m.organizationId)).map((m) => m.name);
@@ -226,6 +229,13 @@ async function SettingsContent() {
             }
             href="/inbox"
             cta={mailboxes.length ? "Kezelés" : "Összekapcsolás"}
+          />
+          <Connection
+            icon={Zap}
+            title="Automatizmusok"
+            status={automationsOn.length ? `Bekapcsolva: ${automationsOn.map((s) => AUTOMATIONS[s.key].title).join(", ")}` : "Mind kikapcsolva: semmi nem megy ki az ügyfeleknek a kattintásod nélkül."}
+            href="/settings/automatizmusok"
+            cta="Beállítás"
           />
           <Connection
             icon={Puzzle}

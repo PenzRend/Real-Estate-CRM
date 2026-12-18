@@ -35,6 +35,7 @@ const bookSchema = z.object({
   notes: text(2000),
   addToCalendar: z.boolean(),
   inviteClient: z.boolean(),
+  clientReminder: z.boolean().default(false),
   emailId: id.nullable(),
 });
 

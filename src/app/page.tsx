@@ -165,7 +165,7 @@ const faqs = [
   },
   {
     q: "Olvassa vagy küldi a leveleimet?",
-    a: "Olvassa, és csak a releváns leveleket tárolja: az ügyfeleidtől érkezőket és a portálos megkereséseket. Küldeni csak akkor tud, ha ezt külön engedélyezed, és akkor is csak a te kattintásodra – magától soha. Törölni vagy módosítani nem tud, a postafiók bármikor leválasztható.",
+    a: "Olvassa, és csak a releváns leveleket tárolja: az ügyfeleidtől érkezőket és a portálos megkereséseket. Küldeni csak akkor tud, ha ezt külön engedélyezed: a te kattintásodra, vagy azokkal az automatizmusokkal (pl. megtekintési emlékeztető), amelyeket a beállításokban egyenként, a leírásuk elolvasása után kapcsolsz be. Alapból mind ki van kapcsolva. Törölni vagy módosítani nem tud, a postafiók bármikor leválasztható.",
   },
   {
     q: "Kitalálhat valamit az AI-asszisztens?",

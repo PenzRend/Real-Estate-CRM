@@ -73,8 +73,16 @@ export default function TermsPage() {
         </p>
         <p>
           <b>Az AI-funkciók eredménye javaslat.</b> Tévedhet, ezért minden kitöltést, vázlatot és összefoglalót a Felhasználó ellenőriz, mielőtt menti vagy
-          elküldi. A Flavio levelet csak a Felhasználó kattintására küld, és a módosító lépéseket – ahol a Szolgáltatás így működik – jóváhagyás után hajtja
+          elküldi. A Flavio levelet a Felhasználó kattintására küld, és a módosító lépéseket – ahol a Szolgáltatás így működik – jóváhagyás után hajtja
           végre.
+        </p>
+        <p>
+          <b>Automatizmusok.</b> Jóváhagyás nélkül csak azok az automatizmusok küldenek levelet vagy módosítanak adatot (például automatikus levélszabály,
+          heti eladói riport, megtekintési emlékeztető, ügyfélkövetés, státuszváltás), amelyeket a Felhasználó a Beállítások → Automatizmusok oldalon,
+          a működésük leírásának elfogadásával, egyenként és kifejezetten bekapcsolt. Alapértelmezésben mind ki van kapcsolva, és bármikor kikapcsolhatók;
+          a be- és kikapcsolás idejét a Szolgáltatás naplózza. A bekapcsolt automatizmusok által küldött levelek tartalmáért – az AI által írt részekért
+          is – és azért, hogy a címzett ezeket jogszerűen megkaphatja (marketing jellegű levélnél az előzetes hozzájárulásért), a Felhasználó felel. A
+          Szolgáltató azért felel, hogy kikapcsolt automatizmus ne küldjön.
         </p>
         <p>
           <b>A szerződés- és dokumentumtervezetek sablonok,</b> nem jogi tanácsadás. Tartalmukért, a jogszabályoknak való megfelelésükért és a

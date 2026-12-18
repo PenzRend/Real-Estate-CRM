@@ -1,4 +1,5 @@
 import "server-only";
+import { automationAllowed } from "@/lib/automation/consents";
 import { sendMessage } from "@/lib/chat/data";
 import { deleteOutcome, type ActionResult } from "@/lib/action-failed";
 import type { CurrentUser } from "@/lib/auth";
@@ -250,8 +251,8 @@ export async function createDeal(user: CurrentUser, input: DealInput, firstOffer
     return { ok: false, error: "Az ügyletet nem sikerült létrehozni. Ellenőrizd az ingatlant és az ügyfeleket." };
   }
   if (firstOffer) await addOffer(user, data.id, { ...firstOffer, madeOn: null, note: null });
-  // The buyer is now negotiating.
-  if (input.buyerClientId) await supabase.from("clients").update({ status: "negotiation" }).eq("id", input.buyerClientId).in("status", ["new_lead", "contacted", "qualified", "active"]);
+  // The buyer is now negotiating: only if the agent lets deals change client statuses.
+  if (input.buyerClientId && (await automationAllowed(user, "auto_status_change"))) await supabase.from("clients").update({ status: "negotiation" }).eq("id", input.buyerClientId).in("status", ["new_lead", "contacted", "qualified", "active"]);
   await afterChange(user, data.id, `Új ügylet indult${firstOffer ? `: ajánlat ${Math.round(firstOffer.amount).toLocaleString("hu-HU")} Ft` : ""}.`);
   return { ok: true, id: data.id };
 }
@@ -309,7 +310,7 @@ export async function moveDeal(user: CurrentUser, id: string, stage: DealStage):
     console.error("deal move failed", error.code);
     return { ok: false, error: "A mentés nem sikerült. Próbáld újra." };
   }
-  if (closing && before.buyer_client_id) await supabase.from("clients").update({ status: "converted" }).eq("id", before.buyer_client_id);
+  if (closing && before.buyer_client_id && (await automationAllowed(user, "auto_status_change"))) await supabase.from("clients").update({ status: "converted" }).eq("id", before.buyer_client_id);
   // A deal won is news for the whole office.
   if (closing && before.status !== "won") await sendMessage(user, "office", "🎉 Lezártam egy ügyletet!", { kind: "deal", id }).catch(() => null);
   await afterChange(user, id, closing ? "Ügylet lezárva: sikeres adásvétel, jutalék rendezve." : `Ügylet: ${stageLabels[stage]} szakasz.`);

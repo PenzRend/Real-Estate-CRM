@@ -106,6 +106,15 @@ function Editor({ id, initial, onDone }: { id: string | null; initial: Draft; on
               </button>
             ))}
           </div>
+          {d.mode === "auto" && (
+            <span className="mt-1">
+              Csak akkor megy ki jóváhagyás nélkül, ha a{" "}
+              <a href="/settings/automatizmusok" className="font-medium text-ink underline underline-offset-2">
+                Beállítások → Automatizmusok
+              </a>{" "}
+              alatt bekapcsoltad az automatikus küldést; addig a jóváhagyásodra vár.
+            </span>
+          )}
         </fieldset>
       </div>
       <label className="flex flex-col gap-1 text-xs text-muted">

@@ -11,7 +11,7 @@ export const metadata: Metadata = {
   description: "Milyen adatokat kezel a Flavio és az importáló böngészőbővítmény, mire használja, és kinek adja át.",
 };
 
-const UPDATED = "2026. december 10.";
+const UPDATED = "2026. december 18.";
 
 export default function PrivacyPage() {
   return (
@@ -79,7 +79,8 @@ export default function PrivacyPage() {
               <b>E-mailek olvasása:</b> a beérkező levelek beolvasása, hogy a Flavio az ügyfelekhez rendelje őket, összefoglalja, és válaszvázlatot írjon.
             </li>
             <li>
-              <b>E-mail küldése:</b> csak akkor küld levelet, amikor az ingatlanos a Flavióban a küldés gombra nyom.
+              <b>E-mail küldése:</b> akkor küld levelet, amikor az ingatlanos a Flavióban a küldés gombra nyom, vagy ha egy automatizmust (pl.
+              megtekintési emlékeztető) a beállításokban kifejezetten bekapcsolt. Alapból minden automatizmus ki van kapcsolva.
             </li>
             <li>
               <b>Naptár:</b> csak a Flavióban foglalt megtekintések eseményeit hozza létre, módosítja és törli az ingatlanos naptárában.
@@ -97,7 +98,7 @@ export default function PrivacyPage() {
 
         <Section title="Microsoft-fiók (Outlook és naptár)">
           <p>
-            Ugyanazokra a célokra és ugyanazokkal a külön engedélyekkel, mint a Google-fióknál: levelek olvasása, küldés csak a küldés gombra, és csak a
+            Ugyanazokra a célokra és ugyanazokkal a külön engedélyekkel, mint a Google-fióknál: levelek olvasása, küldés a küldés gombra vagy a kifejezetten bekapcsolt automatizmusokkal, és csak a
             Flavióban foglalt megtekintések naptáreseményei. Az összekapcsolás bármikor megszüntethető a Flavio Levelek oldalán (Leválasztás), a Flavio
             alkalmazás engedélye pedig a Microsoft-fiók beállításaiban is visszavonható. A Microsoft Graphból kapott adatokat csak ezekhez a funkciókhoz
             használjuk, nem adjuk el, nem használjuk hirdetésre, és nem tanítunk rajtuk általános AI-modelleket.
@@ -127,10 +128,12 @@ export default function PrivacyPage() {
             adatai véglegesen nem törölhetők.
           </p>
           <p>
-            Az adatok kitöltéséhez az ingatlanos lefotózhatja vagy feltöltheti az ügyfél személyazonosító igazolványát, útlevelét vagy lakcímkártyáját. A fotót
-            a Flavio csak a beolvasás idejére küldi el az AI-szolgáltatónak (Groq), amely kiolvassa belőle az űrlap mezőit, és a kérést nem tárolja; a fotót mi
-            sem mentjük el. A személyi azonosítót (személyi számot) nem olvassuk ki. Ehhez a funkcióhoz tartalék AI-szolgáltatót nem használunk. A kitöltött
-            adatokat az ingatlanos az okmánnyal összeveti, mielőtt elmenti őket.
+            Az adatok kitöltéséhez az ingatlanos lefotózhatja vagy feltöltheti az ügyfél személyazonosító igazolványát, útlevelét vagy lakcímkártyáját. Ez a
+            funkció csak akkor érhető el, ha erre kijelölt, az Európai Unióban adatot kezelő, adatfeldolgozói szerződéssel kötött AI-szolgáltató van
+            beállítva, amely a képeken nem tanít és azokat nem őrzi meg; addig az adatokat kézzel kell kitölteni. A fotót a Flavio csak a beolvasás idejére
+            küldi el ennek a szolgáltatónak, a fotót mi sem mentjük el. A személyi azonosítót (személyi számot) nem olvassuk ki. Ehhez a funkcióhoz más vagy
+            tartalék AI-szolgáltatót nem használunk. A kitöltött adatokat az ingatlanos az okmánnyal összeveti, és ezt mentés előtt meg kell erősítenie; a
+            rendszer rögzíti, hogy az adat fotóról töltődött ki, és ki ellenőrizte.
           </p>
         </Section>
 
@@ -156,10 +159,11 @@ export default function PrivacyPage() {
             <li>Supabase Inc.: adatbázis, fájltárolás és bejelentkezés, a bejelentkezéshez kapcsolódó levelek (megerősítés, jelszó-visszaállítás) küldése.</li>
             <li>Vercel Inc.: a Flavio futtatása (tárhely).</li>
             <li>
-              AI-szolgáltatók: a Groq, Inc. (diktálás szövegre írása és az AI-funkciók), tartaléknak pedig a Google Gemini, ha a Groq épp nem érhető el. Az
-              ingatlanos által indított AI-funkciókhoz – kitöltés, összefoglaló, válaszvázlat, asszisztens, diktálás, okmányfotó beolvasása – megkapják az ehhez
-              szükséges szöveget, hangfelvételt vagy fotót (okmányfotót csak a Groq). A Groq a kéréseket nem tárolja (nulla adatmegőrzés), a hangfelvételt és az
-              okmányfotót mi sem mentjük el. Az eredményt az ingatlanos ellenőrzi, mielőtt bármi mentődne vagy elmenne.
+              AI-szolgáltatók: a Groq, Inc. (diktálás szövegre írása és az AI-funkciók). Az ingatlanos által indított AI-funkciókhoz – kitöltés,
+              összefoglaló, válaszvázlat, asszisztens, diktálás – megkapja az ehhez szükséges szöveget vagy hangfelvételt. A Groq a kéréseken nem tanít, és
+              alapból nem tárolja őket; a hangfelvételt mi sem mentjük el. Tartalék AI-szolgáltatót csak fizetős, adatfeldolgozói szerződéssel fedett fiókkal
+              használunk; ingyenes AI-szolgáltatás ügyféladatot nem kap. Okmányfotót csak a fent leírt, erre kijelölt EU-s szolgáltató kap. Az AI eredményét
+              az ingatlanos ellenőrzi, mielőtt bármi mentődne, és levél csak a kattintására vagy az általa kifejezetten bekapcsolt automatizmusokkal megy ki.
             </li>
             <li>
               Barion Payment Zrt. (székhely: 1083 Budapest, Bókay János utca 44-46. C5 ép. 8. em.; cégjegyzékszám: Cg. 01-10-048552; adószám: 25353192-2-43;
@@ -183,7 +187,8 @@ export default function PrivacyPage() {
             <li>Az ingatlanos saját levelezési szolgáltatója (céges tárhely, iCloud…): csak bekötött postafiók esetén, a levelek lekéréséhez és küldéséhez.</li>
           </List>
           <p>
-            A Supabase, a Vercel, a Groq és a Google amerikai cég, ezért az adat az Európai Unión kívül is feldolgozásra kerülhet. Ilyenkor az átadás az
+            A Supabase, a Vercel, a Groq, a Google és a Microsoft amerikai cég, ezért az adat az Európai Unión kívül is feldolgozásra kerülhet (az adatbázis
+            Frankfurtban van). Ilyenkor az átadás az
             EU–USA adatvédelmi keretrendszer szerinti megfelelőségi határozaton vagy az Európai Bizottság általános szerződési feltételein (SCC) alapul.
           </p>
           <p>Adatot nem adunk el, és hirdetési célra nem használunk.</p>

@@ -5,7 +5,7 @@ import { saveIdentification } from "@/lib/aml/data";
 import { getCurrentUser } from "@/lib/auth";
 import { AiError } from "@/lib/ai/extract";
 import { aiLimitMessage, logAiUsage } from "@/lib/ai/usage";
-import { readIdDocument } from "@/lib/aml/scan";
+import { readIdDocument, visionAvailable } from "@/lib/aml/scan";
 import type { ScannedFields } from "@/lib/aml/scan-fields";
 import { createClient } from "@/lib/supabase/server";
 
@@ -16,11 +16,12 @@ export async function saveIdentificationAction(clientId: string, _prev: Identifi
   const user = await getCurrentUser();
   const kind = form.get("kind") === "company" ? "company" : "person";
   // The form's own fields only (not React's hidden action fields).
-  const values = Object.fromEntries([...form.entries()].filter(([k, v]) => typeof v === "string" && !k.startsWith("$"))) as Record<string, string>;
-  const r = await saveIdentification(user, clientId, kind, values);
+  const values = Object.fromEntries([...form.entries()].filter(([k, v]) => typeof v === "string" && !k.startsWith("$") && k !== "scanned" && k !== "reviewed")) as Record<string, string>;
+  const scan = { scanned: form.get("scanned") === "1", reviewed: form.get("reviewed") === "on" };
+  const r = await saveIdentification(user, clientId, kind, values, scan);
   if (!r.ok) {
     // An error on a field that isn't on the form also shows at the bottom.
-    const unseen = Object.entries(r.errors).filter(([k]) => k !== "form" && !(k in values));
+    const unseen = Object.entries(r.errors).filter(([k]) => k !== "form" && k !== "reviewed" && !(k in values));
     return { errors: unseen.length && !r.errors.form ? { ...r.errors, form: unseen.map(([, m]) => m).join(" ") } : r.errors, values };
   }
   redirect(`/clients/${clientId}?identified=1`);
@@ -34,6 +35,8 @@ const MAX_IMAGE = 3_000_000;
 /** Reads an ID document or an address card from one or two photos and returns the form fields it found. The photos are not stored. */
 export async function scanIdDocumentAction(clientId: string, kind: unknown, images: unknown): Promise<ScanResult> {
   const user = await getCurrentUser();
+  // Off unless an approved, DPA-covered provider is configured (scan-config.ts): checked here too, not only on the page.
+  if (!visionAvailable()) return { ok: false, error: "Az okmány beolvasása most nem érhető el. Töltsd ki kézzel." };
   if (kind !== "identity" && kind !== "address") return { ok: false, error: "Ismeretlen okmány." };
   if (!Array.isArray(images) || !images.length || images.length > 2 || !images.every((i) => typeof i === "string" && /^data:image\/(jpeg|png|webp);base64,/.test(i) && i.length <= MAX_IMAGE)) {
     return { ok: false, error: "Egy vagy két fotót tölts fel (JPG vagy PNG)." };

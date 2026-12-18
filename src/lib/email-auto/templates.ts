@@ -119,7 +119,8 @@ Ha bármi kérdése van, hívjon nyugodtan, vagy válaszoljon erre a levélre.
     trigger: "viewing_booked",
     delayMinutes: 0,
     noContactDays: null,
-    mode: "auto",
+    // Nothing goes by itself until the agent switches automatic sending on (automation consents).
+    mode: "approve",
     subject: "Megtekintés: {ingatlan_megnevezes}",
     body: `Kedves {keresztnev}!
 

@@ -7,16 +7,31 @@ import { actionFailed } from "@/lib/action-failed";
 import type { ScanKind, ScannedFields } from "@/lib/aml/scan-fields";
 import { cn } from "@/lib/cn";
 
-/** A phone photo shrunk to at most 1600 px on its long side, as JPEG: small enough to send, sharp enough to read. */
+// Two photos go in one server action, whose body is limited to 1 MB: each
+// one is kept under this size (as a base64 data URL).
+const MAX_DATA_URL = 450_000;
+
+/** A phone photo shrunk to at most 1600 px on its long side, as JPEG, smaller until it fits: sharp enough to read. */
 async function shrink(file: File): Promise<string> {
   const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  return canvas.toDataURL("image/jpeg", 0.85);
+  let side = 1600;
+  try {
+    for (;;) {
+      const scale = Math.min(1, side / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(bitmap.width * scale);
+      canvas.height = Math.round(bitmap.height * scale);
+      canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      for (const quality of [0.85, 0.75, 0.65]) {
+        const url = canvas.toDataURL("image/jpeg", quality);
+        if (url.length <= MAX_DATA_URL) return url;
+      }
+      if (side <= 900) return canvas.toDataURL("image/jpeg", 0.6);
+      side -= 250;
+    }
+  } finally {
+    bitmap.close();
+  }
 }
 
 /** Puts a value into the identification form's (uncontrolled) field, as if typed. */
@@ -43,7 +58,7 @@ const labels: Record<ScanKind, { label: string; hint: string; icon: typeof IdCar
  * photos are read by the AI and not stored; the agent checks each filled
  * field against the document.
  */
-export function IdScan({ clientId }: { clientId: string }) {
+export function IdScan({ clientId, onScanned }: { clientId: string; onScanned?: (fields: string[]) => void }) {
   const [busy, setBusy] = useState<ScanKind | null>(null);
   const [result, setResult] = useState<{ kind: ScanKind; count: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -60,6 +75,7 @@ export function IdScan({ clientId }: { clientId: string }) {
       if (!r.ok) return setError(r.error);
       const filled = Object.entries(r.fields as ScannedFields).filter(([k, v]) => v && fill(k, String(v)));
       setResult({ kind, count: filled.length });
+      if (filled.length) onScanned?.(filled.map(([k]) => k));
     } catch {
       setError("A fotót nem sikerült megnyitni. Próbáld újra.");
     } finally {
@@ -74,7 +90,7 @@ export function IdScan({ clientId }: { clientId: string }) {
         <Camera className="mt-0.5 size-4 shrink-0 text-accent" />
         <div className="text-sm">
           <p className="font-medium text-ink">Kitöltés fotóról</p>
-          <p className="text-xs text-muted">Fotózd le az okmányt: az adatok maguktól bekerülnek. A fotót nem tároljuk, csak beolvassuk.</p>
+          <p className="text-xs text-muted">Fotózd le az okmányt: az AI kitölti az adatokat, te ellenőrzöd. A fotót EU-s szolgáltató olvassa be, és nem tároljuk.</p>
         </div>
       </div>
       <div className="grid grid-cols-2 gap-2">
@@ -103,7 +119,7 @@ export function IdScan({ clientId }: { clientId: string }) {
       {result && (
         <p role="status" className="flex items-start gap-1.5 text-xs text-success">
           <CheckCircle2 className="mt-px size-3.5 shrink-0" />
-          {result.count} mezőt kitöltöttem ({labels[result.kind].label}). A kiemelt mezőket vesd össze az okmánnyal.
+          {result.count} mezőt kitöltött az AI ({labels[result.kind].label}). A kiemelt mezőket vesd össze az okmánnyal; mentés előtt lent jelöld, hogy megtetted.
         </p>
       )}
       {error && (

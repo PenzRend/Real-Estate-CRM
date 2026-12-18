@@ -434,7 +434,7 @@ export function configStatus() {
     commit: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ?? null,
     commitMessage: process.env.VERCEL_GIT_COMMIT_MESSAGE?.split("\n")[0] ?? null,
     aiModel: process.env.AI_MODEL || null,
-    aiFallbackModel: process.env.AI_FALLBACK_MODEL || null,
+    aiFallbackModel: process.env.AI_FALLBACK_DPA === "1" ? process.env.AI_FALLBACK_MODEL || null : null,
     transcribeModel: process.env.TRANSCRIBE_MODEL || null,
     checks: [
       { name: "SUPABASE_SECRET_KEY", ok: has("SUPABASE_SECRET_KEY") || has("SUPABASE_SERVICE_ROLE_KEY"), what: "Háttérfolyamatok, értesítések, ez az oldal" },
@@ -442,7 +442,8 @@ export function configStatus() {
       { name: "CRON_SECRET", ok: has("CRON_SECRET"), what: "Időzített feladatok (cron-job.org)" },
       { name: "MAIL_TOKEN_KEY", ok: has("MAIL_TOKEN_KEY"), what: "Postafiókok összekapcsolása" },
       { name: "AI", ok: Boolean(process.env.ANTHROPIC_API_KEY) || has("AI_BASE_URL", "AI_API_KEY", "AI_MODEL"), what: "AI-funkciók" },
-      { name: "AI_FALLBACK_*", ok: has("AI_FALLBACK_BASE_URL", "AI_FALLBACK_API_KEY", "AI_FALLBACK_MODEL"), what: "Tartalék AI, ha a fő nem elérhető", optional: true },
+      { name: "AI_FALLBACK_*", ok: has("AI_FALLBACK_BASE_URL", "AI_FALLBACK_API_KEY", "AI_FALLBACK_MODEL") && process.env.AI_FALLBACK_DPA === "1", what: "Tartalék AI, ha a fő nem elérhető (csak fizetős, DPA-val: AI_FALLBACK_DPA=1)", optional: true },
+      { name: "ID_SCAN_*", ok: has("ID_SCAN_ENABLED", "AI_VISION_BASE_URL", "AI_VISION_API_KEY"), what: "Okmányszkennelés (EU-s, DPA-val fedett szolgáltató)", optional: true },
       { name: "TRANSCRIBE_MODEL", ok: has("TRANSCRIBE_MODEL"), what: "Diktálás" },
       { name: "GOOGLE_CLIENT_*", ok: has("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"), what: "Gmail és Google Naptár" },
       { name: "MICROSOFT_CLIENT_*", ok: has("MICROSOFT_CLIENT_ID", "MICROSOFT_CLIENT_SECRET"), what: "Outlook", optional: true },

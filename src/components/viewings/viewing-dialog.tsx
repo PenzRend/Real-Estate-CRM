@@ -52,6 +52,7 @@ export function ViewingDialog(
   const [notes, setNotes] = useState(editing?.notes ?? "");
   const [toCalendar, setToCalendar] = useState(true);
   const [invite, setInvite] = useState(false);
+  const [reminder, setReminder] = useState(false);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -117,6 +118,7 @@ export function ViewingDialog(
         notes,
         addToCalendar: toCalendar,
         inviteClient: toCalendar && invite,
+        clientReminder: reminder && Boolean(clientEmail),
         emailId: book?.emailId ?? null,
       });
       if (!r.ok) return setError(r.error);
@@ -354,6 +356,22 @@ export function ViewingDialog(
             <Field label="Megjegyzés" htmlFor="v-notes">
               <Textarea id="v-notes" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="pl. kapukód, ki nyitja az ajtót" className="min-h-20" />
             </Field>
+
+            {!editing && (
+              <label className="flex items-start gap-2 text-sm text-text">
+                <input
+                  type="checkbox"
+                  checked={reminder && Boolean(clientEmail)}
+                  disabled={!clientEmail}
+                  onChange={(e) => setReminder(e.target.checked)}
+                  className="mt-0.5 size-4 accent-[var(--primary)]"
+                />
+                <span className={!clientEmail ? "text-muted" : undefined}>
+                  E-mail-emlékeztető az ügyfélnek előző nap{clientEmail ? ` (${clientEmail})` : " – nincs e-mail-címe"}
+                  <span className="block text-xs text-muted">Csak akkor megy ki, ha a Beállítások → Automatizmusok alatt bekapcsoltad a megtekintési emlékeztetőt.</span>
+                </span>
+              </label>
+            )}
 
             {prep &&
               (prep.calendar.connected ? (
