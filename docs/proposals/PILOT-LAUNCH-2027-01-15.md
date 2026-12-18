@@ -9,16 +9,21 @@ Owner: **you** = Géza, **dev** = done in the codebase (Claude).
 
 ## 1. Pilot application (now – 22 Dec)
 
-The form on flavio.hu works, but it promises a code "within one working day"
-and the first 10 applicants get a code by email immediately. Both have to
-change, or testers get in on the free tiers before 15 Jan.
+Live since 2026-12-18: nobody is accepted from the form. You pick about 10
+testers by hand; they get a "you're in" email without a code, and the codes
+go out on 15 Jan at 10:00.
 
-- [ ] dev: switch off immediate auto-accept on production (Admin → pilot settings). Needs your OK: production setting.
-- [ ] dev: homepage and form texts: the pilot starts on 15 January; we email every applicant before then. Remove "egy munkanapon belül"; FAQ and "Kérj meghívót" step to match.
-- [ ] dev: confirmation email to the applicant right after applying ("megkaptuk, január 15-én indulunk"), from a template you can edit in Admin.
-- [ ] dev: Admin: send the codes to all accepted applicants in one go on launch day (instead of one by one), with the "Pilot elfogadása" template.
-- [ ] dev: decide what "first 10 automatically" means now: the first 10 applicants are accepted automatically but get their code on 15 Jan, the rest wait for your review. (Your call.)
-- [ ] you: collect testers (outreach tab, personal contacts).
+- [x] dev: switch off immediate auto-accept on production (migration `20261218100000_pilot_selection`).
+- [x] dev: homepage and form texts: the pilot starts on 15 January, testers are picked by hand; "egy munkanapon belül" removed, FAQ and steps match.
+- [x] ~~dev: confirmation email right after applying~~ dropped: the form's thank-you message says what happens next.
+- [x] dev: Admin "Kiválasztás" sends the "Pilot kiválasztás" email (no code allowed) and marks the applicant "Kiválasztva".
+- [x] dev: codes to all selected testers automatically on 15 Jan 10:00 (start time editable in Admin), plus a "Kódok kiküldése most" button; push to you with the result.
+- [x] ~~dev: "first 10 automatically"~~ decided: no automatic acceptance, you choose every tester.
+- [x] dev: two-step form: page 2 explains what happens and requires the test-product, confidentiality and closing-feedback-call acknowledgments; accepted version and time shown on the application in Admin.
+- [ ] you: create the "Pilot kiválasztás" and "Pilot elfogadása" templates in Admin → Megkeresések → Sablonok (prefilled texts are there).
+- [ ] you: keep your mailbox connected in Flavio (selection emails and codes go out from it).
+- [ ] you: collect testers (outreach tab, personal contacts) and select about 10.
+- [ ] you: lawyer review of the form's acknowledgment texts (`src/lib/outreach/pilot-terms.ts`).
 
 ## 2. AI provider (now – 31 Dec)
 
@@ -41,17 +46,17 @@ and tested on dev; it goes live after the pilot, not on 15 Jan.
 - [ ] you: Barion live account active, shop approved.
 - [ ] you + accountant: invoicing. Today invoice numbers are recorded by hand in Admin; decide manual vs. automatic (e.g. Számlázz.hu / Billingo integration = dev work).
 - [ ] dev: ÁSZF price and payment sections reviewed for the 9,900 Ft plan.
-- [ ] you: pilot agreement (limitation of liability, test product, what happens to data after the pilot). Lawyer to review.
+- [ ] you: pilot agreement (limitation of liability, what happens to data after the pilot). Test product and confidentiality are already acknowledged on the application form. Lawyer to review.
 
 ## 4. Infrastructure (13–14 Jan, right before access)
 
 - [ ] you: Supabase Pro (daily backups + DPA). ~9,000 Ft/month.
-- [ ] you: Vercel Pro. ~7,200 Ft/month.
+- [ ] you: Vercel Pro. ~7,200 Ft/month. (Until then the GitHub repo must stay public: Hobby blocks deploys of my commits from a private repo.)
 - [ ] dev: put the Mistral settings live, remove `AI_FALLBACK_*`, run migrations if any, smoke test production.
 
 ## 5. Launch day, 15 Jan
 
-- [ ] dev: send codes to accepted applicants (bulk send).
+- [ ] dev: check that the 10:00 code run went out to every selected tester (automatic; "Kódok kiküldése most" as backup).
 - [ ] you: welcome call or short onboarding video for testers.
 - [ ] dev: watch errors, AI limits and costs for the first week.
 
