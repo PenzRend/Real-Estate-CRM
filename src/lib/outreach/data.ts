@@ -10,11 +10,12 @@ import { getMailbox } from "@/lib/mail/sync";
 // found in the admin's own mailbox (sent from the outreach page, or from
 // Gmail directly, and the replies, once the mailbox sync has stored them).
 
-export const PROSPECT_STATUSES = ["requested", "new", "contacted", "invited", "replied", "interested", "meeting", "signed_up", "not_interested", "declined", "bounced"] as const;
+export const PROSPECT_STATUSES = ["requested", "selected", "new", "contacted", "invited", "replied", "interested", "meeting", "signed_up", "not_interested", "declined", "bounced"] as const;
 export type ProspectStatus = (typeof PROSPECT_STATUSES)[number];
 
 export const prospectStatusLabels: Record<ProspectStatus, string> = {
   requested: "Pilot igénylés",
+  selected: "Kiválasztva",
   new: "Új",
   invited: "Meghívva",
   declined: "Elutasítva",
@@ -27,7 +28,7 @@ export const prospectStatusLabels: Record<ProspectStatus, string> = {
   bounced: "Hibás cím",
 };
 
-export type TemplatePurpose = "pilot_accept" | "pilot_decline";
+export type TemplatePurpose = "pilot_accept" | "pilot_decline" | "pilot_selected";
 export type OutreachTemplate = { id: string; name: string; subject: string; body: string; purpose: TemplatePurpose | null; updatedAt: string };
 
 export type OutreachMessage = { id: string; direction: "outgoing" | "incoming"; subject: string | null; body: string | null; sentAt: string; templateName: string | null };
@@ -166,11 +167,15 @@ export async function syncOutreach(admin: SupabaseClient, user: CurrentUser): Pr
 /** Automatic invites for website pilot requests: on/off, how many in all, how many went out. */
 export type AutoAccept = { enabled: boolean; limit: number; used: number };
 
+/** When the selected testers get their codes (by the morning job), or null: only by hand. */
+export type PilotStart = { at: string | null };
+
 export async function listOutreach(): Promise<{
   templates: OutreachTemplate[];
   prospects: Prospect[];
   mailbox: { address: string; canSend: boolean; status: string } | null;
   autoAccept: AutoAccept | null;
+  pilotStart: PilotStart | null;
   syncError: boolean;
   now: number;
 } | null> {
@@ -191,7 +196,7 @@ export async function listOutreach(): Promise<{
       .order("created_at", { ascending: false })
       .limit(2000),
     getMailbox(user).catch(() => null),
-    admin.from("outreach_settings").select("auto_accept_enabled, auto_accept_limit, auto_accept_used").maybeSingle(),
+    admin.from("outreach_settings").select("auto_accept_enabled, auto_accept_limit, auto_accept_used, pilot_start_at").maybeSingle(),
   ]);
   if (templates.error) throw new Error(`Failed to load templates: ${templates.error.message}`);
   if (prospects.error) throw new Error(`Failed to load prospects: ${prospects.error.message}`);
@@ -253,6 +258,7 @@ export async function listOutreach(): Promise<{
     autoAccept: settings.data
       ? { enabled: settings.data.auto_accept_enabled, limit: settings.data.auto_accept_limit, used: settings.data.auto_accept_used }
       : null,
+    pilotStart: settings.data ? { at: settings.data.pilot_start_at ?? null } : null,
     syncError,
     now: Date.now(),
   };

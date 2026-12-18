@@ -19,6 +19,9 @@ import { autoSendKey, type AutomationKey } from "@/lib/automation/consent-model"
 import { usersWithAutomation } from "@/lib/automation/consents";
 import type { EmailTrigger } from "@/lib/email-auto/templates";
 import { jobUser } from "./job-user";
+import { adminEmails } from "@/lib/outreach/auto-accept";
+import { sendPilotCodes } from "@/lib/outreach/pilot-codes";
+import { appOrigin } from "@/lib/origin";
 
 // The background jobs behind /api/cron. Each runs for every workspace with the
 // admin client, acting as each agent in turn (their mailboxes, their data).
@@ -341,7 +344,31 @@ async function dailyJob(admin: SupabaseClient, now: Date): Promise<JobResult> {
     ...(await summariesJob(admin, now, "week")),
     ...(await summariesJob(admin, now, "month")),
     ...(await assistantRetentionJob(admin, now)),
+    ...(await pilotCodesJob(admin, now)),
   };
+}
+
+/** On the pilot's start date: the selected testers' sign-up codes, and a note to the admin about how it went. */
+async function pilotCodesJob(admin: SupabaseClient, now: Date): Promise<JobResult> {
+  const origin = await appOrigin().catch(() => "https://www.flavio.hu");
+  const r = await sendPilotCodes(admin, origin, now).catch((e) => {
+    console.error("cron pilot codes failed", e instanceof Error ? e.message : e);
+    return null;
+  });
+  if (!r) return { pilotCodes: "failed" };
+  if (!r.ok && (r.reason === "not_due" || r.reason === "none_selected")) return { pilotCodes: r.reason };
+  const body = r.ok
+    ? r.failed
+      ? `${r.sent} meghívókód kiment, ${r.failed} nem ment ki – nézd meg a Megkeresések fülön.`
+      : `${r.sent} kiválasztott tesztelő megkapta a meghívókódját.`
+    : r.reason === "no_template"
+      ? "Nincs „Pilot elfogadása” sablon (kóddal), ezért a kódok nem mentek ki."
+      : "A postafiókod nincs csatlakoztatva, ezért a kódok nem mentek ki.";
+  const { data: admins } = await admin.from("profiles").select("id").in("email", adminEmails());
+  await asBackgroundJob(admin, async () => {
+    for (const a of admins ?? []) await pushToUser(a.id, { title: "Pilot indul", body, url: "/admin?tab=megkeresesek", tag: "pilot-codes" });
+  }).catch(() => null);
+  return r.ok ? { pilotCodes: r.sent, pilotCodesFailed: r.failed } : { pilotCodes: r.reason };
 }
 
 const SUMMARY_TITLES: Record<PeriodKind, string> = { day: "A mai napod", week: "A múlt heted", month: "Az előző hónapod" };

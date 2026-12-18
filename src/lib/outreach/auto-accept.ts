@@ -26,7 +26,7 @@ export function adminEmails(): string[] {
 }
 
 /** The platform admin's account with a working mailbox, as a background job sees it. */
-async function senderUser(admin: SupabaseClient) {
+export async function senderUser(admin: SupabaseClient) {
   const emails = adminEmails();
   if (!emails.length) return null;
   const { data: profiles } = await admin.from("profiles").select("id").in("email", emails);

@@ -9,6 +9,8 @@ import { outreachAdmin, PROSPECT_STATUSES, syncOutreach } from "@/lib/outreach/d
 import { fieldValues, parseProspectLines, renderTemplate, usedFields } from "@/lib/outreach/template";
 import { codeFor, loadProspect } from "@/lib/outreach/prospect";
 import { zonedLocalToUtc } from "@/lib/i18n/timezone";
+import { sendPilotCodes } from "@/lib/outreach/pilot-codes";
+import { templatePurposeProblem as purposeProblem } from "@/lib/outreach/pilot-start";
 
 type Result = { ok: true } | { ok: false; error: string };
 const DENIED = { ok: false as const, error: "Ehhez nincs jogosultságod." };
@@ -31,9 +33,10 @@ const templateSchema = z.object({
   name: z.string().trim().min(1, "Adj nevet a sablonnak.").max(100),
   subject: z.string().trim().min(1, "Add meg a tárgyat.").max(300),
   body: z.string().trim().min(1, "Írd meg a levél szövegét.").max(10_000),
-  /** Used when accepting or declining a pilot request from the website (one template each). */
-  purpose: z.enum(["pilot_accept", "pilot_decline"]).nullable().default(null),
+  /** Used when selecting, declining or (on the start date) inviting pilot testers (one template each). */
+  purpose: z.enum(["pilot_accept", "pilot_decline", "pilot_selected"]).nullable().default(null),
 });
+
 
 export async function saveTemplateAction(id: string | null, input: z.input<typeof templateSchema>): Promise<Result & { id?: string }> {
   const ctx = await outreachAdmin();
@@ -41,6 +44,8 @@ export async function saveTemplateAction(id: string | null, input: z.input<typeo
   const parsed = templateSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
   if (id && !UUID.safeParse(id).success) return FAILED;
+  const problem = purposeProblem(parsed.data.purpose, parsed.data.subject, parsed.data.body);
+  if (problem) return { ok: false, error: problem };
   // One template per purpose: the previous one goes back to general use.
   if (parsed.data.purpose) {
     let clear = ctx.admin.from("outreach_templates").update({ purpose: null }).eq("purpose", parsed.data.purpose);
@@ -224,16 +229,17 @@ export async function sendOutreachAction(input: z.input<typeof sendSchema>): Pro
     .update({
       status: nextStatus(p.status, tpl.data?.purpose ?? null),
       last_contacted_at: sent.sentAt,
-      // A declined request needs no follow-up.
-      next_follow_up_at: tpl.data?.purpose === "pilot_decline" ? null : new Date(now.getTime() + FOLLOW_UP_DAYS * DAY).toISOString(),
+      // A declined request needs no follow-up; a selected one waits for its code on the start date.
+      next_follow_up_at: tpl.data?.purpose === "pilot_decline" || tpl.data?.purpose === "pilot_selected" ? null : new Date(now.getTime() + FOLLOW_UP_DAYS * DAY).toISOString(),
     })
     .eq("id", p.id);
   refresh();
   return { ok: true };
 }
 
-/** The contact's status after an email: an accepted request is "invited", a declined one "declined". */
+/** The contact's status after an email: a selected tester is "selected", an invited one "invited", a declined one "declined". */
 function nextStatus(current: string, purpose: string | null): string {
+  if (purpose === "pilot_selected") return current === "signed_up" || current === "invited" ? current : "selected";
   if (purpose === "pilot_accept") return current === "signed_up" ? current : "invited";
   if (purpose === "pilot_decline") return "declined";
   return current === "new" || current === "requested" ? "contacted" : current;
@@ -260,6 +266,45 @@ export async function saveAutoAcceptAction(input: z.input<typeof autoAcceptSchem
   if (error) return FAILED;
   refresh();
   return { ok: true };
+}
+
+const pilotStartSchema = z.object({
+  /** Budapest wall clock, "2027-01-15T07:00", or empty: codes only by hand. */
+  start: z.string().trim().regex(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})?$/, "Adj meg egy dátumot és időt."),
+});
+
+/** When the selected testers get their codes automatically (the morning job sends them at 7:00 on or after it). */
+export async function savePilotStartAction(input: z.input<typeof pilotStartSchema>): Promise<Result> {
+  const ctx = await outreachAdmin();
+  if (!ctx) return DENIED;
+  const parsed = pilotStartSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
+  const at = parsed.data.start ? zonedLocalToUtc(parsed.data.start) : null;
+  if (parsed.data.start && !at) return { ok: false, error: "Érvénytelen dátum." };
+  const { error } = await ctx.admin.from("outreach_settings").update({ pilot_start_at: at }).eq("id", true);
+  if (error) return FAILED;
+  refresh();
+  return { ok: true };
+}
+
+const CODE_ERRORS = {
+  no_template: "Nincs „Pilot elfogadása” sablon (a {{kod}} mezővel). Hozd létre lent, a Sablonoknál.",
+  no_mailbox: "Nincs csatlakoztatott, küldésre jogosult postafiókod.",
+  none_selected: "Nincs kiválasztott tesztelő, aki még nem kapott kódot.",
+  not_due: "Még nincs itt a kezdés ideje.",
+} as const;
+
+/** "Kódok kiküldése most": the selected testers' codes, without waiting for the start date. */
+export async function sendPilotCodesNowAction(): Promise<{ ok: true; sent: number; failed: number } | { ok: false; error: string }> {
+  const ctx = await outreachAdmin();
+  if (!ctx) return DENIED;
+  const r = await sendPilotCodes(ctx.admin, await appOrigin(), new Date(), { force: true }).catch((e) => {
+    console.error("pilot codes now failed", e instanceof Error ? e.message : e);
+    return null;
+  });
+  refresh();
+  if (!r) return { ok: false, error: "A küldés nem sikerült. Próbáld újra." };
+  return r.ok ? { ok: true, sent: r.sent, failed: r.failed } : { ok: false, error: CODE_ERRORS[r.reason] };
 }
 
 /** "Frissítés": fetch new mail now, then match replies and sign-ups. */

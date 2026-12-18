@@ -47,11 +47,11 @@ export async function requestPilotAction(_prev: PilotRequestState, form: FormDat
 
   const parsed = schema.safeParse(fields);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message, fields };
-  if (get("consent") !== "on") return { ok: false, error: "Az igényléshez fogadd el az adatkezelési tájékoztatót.", fields };
+  if (get("consent") !== "on") return { ok: false, error: "A jelentkezéshez fogadd el az adatkezelési tájékoztatót.", fields };
   const d = parsed.data;
 
   const admin = createAdminClient();
-  if (!admin) return { ok: false, error: "Az igénylés most nem fogadható. Írj nekünk e-mailt.", fields };
+  if (!admin) return { ok: false, error: "A jelentkezés most nem fogadható. Írj nekünk e-mailt.", fields };
   const now = new Date();
   const nowIso = now.toISOString();
 
@@ -59,7 +59,7 @@ export async function requestPilotAction(_prev: PilotRequestState, form: FormDat
     .from("outreach_prospects")
     .select("id", { count: "exact", head: true })
     .gte("requested_at", new Date(now.getTime() - 3_600_000).toISOString());
-  if ((count ?? 0) >= HOURLY_CAP) return { ok: false, error: "Most nagyon sok igénylés érkezik. Próbáld újra egy óra múlva, vagy írj nekünk e-mailt.", fields };
+  if ((count ?? 0) >= HOURLY_CAP) return { ok: false, error: "Most nagyon sok jelentkezés érkezik. Próbáld újra egy óra múlva, vagy írj nekünk e-mailt.", fields };
 
   const { data: existing, error: findError } = await admin
     .from("outreach_prospects")
@@ -134,7 +134,7 @@ export async function requestPilotAction(_prev: PilotRequestState, form: FormDat
 
 function failed(fields: Record<string, string>, code: string | undefined): PilotRequestState {
   console.error("pilot request failed", code);
-  return { ok: false, error: "Az igénylést most nem sikerült elküldeni. Próbáld újra pár perc múlva.", fields };
+  return { ok: false, error: "A jelentkezést most nem sikerült elküldeni. Próbáld újra pár perc múlva.", fields };
 }
 
 const AUTO_NOTES: Partial<Record<AutoAcceptResult extends { reason: infer R } ? R & string : never, string>> = {
@@ -149,7 +149,7 @@ async function notifyAdmins(admin: NonNullable<ReturnType<typeof createAdminClie
   if (!emails.length) return;
   const who = agency ? `${name} (${agency})` : name;
   const note = auto.sent ? null : AUTO_NOTES[auto.reason as keyof typeof AUTO_NOTES];
-  const title = auto.sent ? "Új pilot: meghívó elküldve" : "Új pilot igénylés";
+  const title = auto.sent ? "Új pilot: meghívó elküldve" : "Új pilot jelentkezés";
   const body = auto.sent ? `${who} automatikusan megkapta a meghívókódot.` : note ? `${who} – ${note}` : who;
   const { data } = await admin.from("profiles").select("id").in("email", emails);
   await asBackgroundJob(admin, async () => {

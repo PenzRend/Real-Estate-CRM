@@ -83,7 +83,7 @@ function CtaButtons({ dark = false }: { dark?: boolean }) {
   return (
     <div className="flex flex-col items-center gap-3 sm:flex-row sm:justify-center">
       <ButtonLink href="#pilot" size="lg" variant={dark ? "secondary" : "primary"} className={cn("w-full sm:w-auto", dark && "border-transparent")}>
-        30 napos pilot igénylése <ArrowRight />
+        Jelentkezés a pilotra <ArrowRight />
       </ButtonLink>
       <a
         href="#hogyan"
@@ -145,7 +145,7 @@ const features = [
 ];
 
 const steps = [
-  { title: "Kérj meghívót", text: "Töltsd ki a pilot igénylést: egy munkanapon belül kapsz meghívókódot, 30 napig ingyenes, saját, zárt munkaterülettel." },
+  { title: "Jelentkezz a pilotra", text: "A tesztelőket egyenként választom ki, és mindenkit e-mailben értesítek. A pilot január 15-én indul: 30 napig ingyenes, saját, zárt munkaterülettel." },
   { title: "Rögzíts egy hívást", text: "Mondd el, mi történt. Az AI kitölti, te jóváhagyod – az ügyfél és a teendő már bent is van." },
   { title: "Hagyd, hogy dolgozzon", text: "Párosítás, utánkövetés, levelek és válaszok – te pedig a tárgyalásra figyelhetsz." },
 ];
@@ -177,7 +177,7 @@ const faqs = [
   },
   {
     q: "Hogyan tudok regisztrálni?",
-    a: "Igényeld a 30 napos pilotot lent az oldalon: meghívókódot küldünk, azzal regisztrálva az első 30 nap ingyenes, kártya nélkül. Regisztrálni most csak meghívókóddal lehet. Ha egy kollégád meghív a csapatába, az ő munkaterületén dolgozol.",
+    a: "Jelentkezz a pilotra lent az oldalon. A tesztelőket egyenként választom ki, és mindenkinek e-mailben válaszolok. A kiválasztottak január 15-én kapják meg a meghívókódot; azzal regisztrálva az első 30 nap ingyenes, kártya nélkül. Regisztrálni most csak meghívókóddal lehet. Ha egy kollégád meghív a csapatába, az ő munkaterületén dolgozol.",
   },
 ];
 
@@ -239,7 +239,7 @@ export default function LandingPage() {
               Belépés
             </Link>
             <ButtonLink href="#pilot" size="sm" className="h-9 px-4">
-              Pilot igénylése
+              Jelentkezés
             </ButtonLink>
           </div>
         </div>
@@ -480,11 +480,11 @@ export default function LandingPage() {
         {/* Pilot request */}
         <section id="pilot" className="scroll-mt-24 mx-auto max-w-3xl px-4 pb-24 sm:px-6 sm:pb-32">
           <div className="text-center">
-            <Eyebrow>30 napos pilot</Eyebrow>
+            <Eyebrow>30 napos pilot · január 15-től</Eyebrow>
             <h2 className="mt-5 text-[32px] leading-tight sm:text-[48px]">Próbáld ki a saját ügyfeleiden</h2>
             <p className="mx-auto mt-4 max-w-xl text-[17px] text-muted">
-              Most néhány ingatlanossal közösen fejlesztem a Flaviót. Kérj meghívót: 30 napig ingyen használod, kártya nélkül, és személyesen segítek
-              az indulásban.
+              Január 15-én néhány ingatlanossal közös tesztkör indul. Jelentkezz: a tesztelőket egyenként választom ki, 30 napig ingyen használod,
+              kártya nélkül, és személyesen segítek az indulásban.
             </p>
           </div>
           <div className="mt-10">
@@ -526,7 +526,7 @@ export default function LandingPage() {
                 A következő hívásod után már nem kell gépelned
               </h2>
               <p className="mx-auto mt-5 max-w-lg text-white/70">
-                Igényeld a 30 napos pilotot, rögzítsd az első hívást, és nézd meg, mit csinál belőle az AI.
+                Jelentkezz a január 15-én induló pilotra, rögzítsd az első hívást, és nézd meg, mit csinál belőle az AI.
               </p>
               <div className="mt-9">
                 <CtaButtons dark />

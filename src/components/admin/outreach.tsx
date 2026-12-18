@@ -10,7 +10,9 @@ import {
   previewOutreachAction,
   refreshOutreachAction,
   saveAutoAcceptAction,
+  savePilotStartAction,
   saveProspectAction,
+  sendPilotCodesNowAction,
   saveTemplateAction,
   sendOutreachAction,
   updateProspectAction,
@@ -23,13 +25,15 @@ import { actionFailed } from "@/lib/action-failed";
 import { cn } from "@/lib/cn";
 import { formatDate, formatDateTime } from "@/lib/i18n/format";
 import { utcToZonedLocal } from "@/lib/i18n/timezone";
-import type { AutoAccept, OutreachTemplate, Prospect, ProspectStatus, TemplatePurpose } from "@/lib/outreach/data";
+import type { AutoAccept, OutreachTemplate, PilotStart, Prospect, ProspectStatus, TemplatePurpose } from "@/lib/outreach/data";
+import { pilotCodesDue } from "@/lib/outreach/pilot-start";
 import { OUTREACH_FIELDS } from "@/lib/outreach/template";
 
 // Mirrors of the server's lists (that module is server-only).
-const STATUSES: ProspectStatus[] = ["requested", "new", "contacted", "invited", "replied", "interested", "meeting", "signed_up", "not_interested", "declined", "bounced"];
+const STATUSES: ProspectStatus[] = ["requested", "selected", "new", "contacted", "invited", "replied", "interested", "meeting", "signed_up", "not_interested", "declined", "bounced"];
 const statusLabels: Record<ProspectStatus, string> = {
   requested: "Pilot igénylés",
+  selected: "Kiválasztva",
   new: "Új",
   invited: "Meghívva",
   declined: "Elutasítva",
@@ -67,16 +71,32 @@ Orosz Géza
 Flavio – www.flavio.hu`,
 };
 
-const purposeLabels: Record<TemplatePurpose, string> = { pilot_accept: "Pilot elfogadása", pilot_decline: "Pilot elutasítása" };
+const purposeLabels: Record<TemplatePurpose, string> = { pilot_selected: "Pilot kiválasztás", pilot_accept: "Pilot elfogadása", pilot_decline: "Pilot elutasítása" };
 
 const STARTERS: Record<TemplatePurpose, { name: string; subject: string; body: string; purpose: TemplatePurpose }> = {
+  pilot_selected: {
+    name: "Pilot kiválasztás",
+    purpose: "pilot_selected",
+    subject: "Bekerültél a Flavio pilotba!",
+    body: `Szia {{keresztnev}}!
+
+Gratulálok, bekerültél a Flavio pilot tesztelői közé!
+
+A pilot január 15-én indul. Aznap reggel e-mailben megkapod a meghívókódodat és a regisztrációs linket; addig nincs teendőd.
+
+30 napig ingyenes, kártya nélkül. Ha előtte megnéznéd, hogyan működik: {{bemutato}}
+
+Üdv,
+Orosz Géza
+Flavio – www.flavio.hu`,
+  },
   pilot_accept: {
     name: "Pilot elfogadása",
     purpose: "pilot_accept",
-    subject: "A Flavio pilot meghívód",
+    subject: "Indul a Flavio pilot – itt a meghívókódod",
     body: `Szia {{keresztnev}}!
 
-Köszönöm, hogy jelentkeztél a Flavio pilotra – örülök, hogy kipróbálod!
+Ma indul a Flavio pilot – köszönöm, hogy velem tesztelsz!
 
 A meghívókódod: {{kod}}
 Ezzel a linkkel regisztrálhatsz: {{link}}
@@ -129,6 +149,7 @@ export function OutreachTab({
   prospects,
   mailbox,
   autoAccept,
+  pilotStart,
   syncError,
   now,
 }: {
@@ -136,6 +157,7 @@ export function OutreachTab({
   prospects: Prospect[];
   mailbox: { address: string; canSend: boolean; status: string } | null;
   autoAccept: AutoAccept | null;
+  pilotStart: PilotStart | null;
   syncError: boolean;
   now: number;
 }) {
@@ -153,11 +175,12 @@ export function OutreachTab({
   const contacted = prospects.filter((p) => p.sentCount > 0 || p.status !== "new");
   const replied = prospects.filter((p) => p.repliedAt || ["replied", "interested", "meeting", "signed_up"].includes(p.status));
   const signedUp = prospects.filter((p) => p.status === "signed_up");
-  const due = prospects.filter((p) => p.nextFollowUpAt && Date.parse(p.nextFollowUpAt) <= now && !["signed_up", "not_interested", "declined", "bounced", "requested"].includes(p.status));
+  const due = prospects.filter((p) => p.nextFollowUpAt && Date.parse(p.nextFollowUpAt) <= now && !["signed_up", "not_interested", "declined", "bounced", "requested", "selected"].includes(p.status));
   const rate = contacted.length ? Math.round((replied.length / contacted.length) * 100) : 0;
 
   const sendReady = mailbox && mailbox.canSend && mailbox.status === "active";
   const requests = prospects.filter((p) => p.status === "requested").sort((a, b) => (b.requestedAt ?? "").localeCompare(a.requestedAt ?? ""));
+  const selected = prospects.filter((p) => p.status === "selected");
 
   return (
     <div className="flex flex-col gap-6">
@@ -183,8 +206,9 @@ export function OutreachTab({
       </div>
       {syncError && <p className="rounded-2xl bg-warning-soft px-4 py-3 text-sm text-warning">A válaszok egyeztetése most nem sikerült. Próbáld a frissítést.</p>}
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
         <Stat label="Pilot igénylés" value={requests.length} warn={requests.length > 0} />
+        <Stat label="Kiválasztva" value={selected.length} />
         <Stat label="Kapcsolatok" value={prospects.length} />
         <Stat label="Megkeresve" value={contacted.length} />
         <Stat label="Válaszolt" value={replied.length} sub={contacted.length ? `${rate}%` : undefined} />
@@ -193,6 +217,14 @@ export function OutreachTab({
       </div>
 
       <Requests requests={requests} templates={templates} canSend={Boolean(sendReady)} autoAccept={autoAccept} autoInvited={prospects.filter((p) => p.autoInvitedAt)} />
+      <SelectedTesters
+        key={pilotStart?.at ?? "none"}
+        selected={selected}
+        start={pilotStart}
+        hasCodeTemplate={templates.some((t) => t.purpose === "pilot_accept")}
+        canSend={Boolean(sendReady)}
+        now={now}
+      />
       <Prospects prospects={prospects} templates={templates} now={now} canSend={Boolean(sendReady)} />
       <Templates templates={templates} />
     </div>
@@ -226,17 +258,17 @@ function Requests({
   autoAccept: AutoAccept | null;
   autoInvited: Prospect[];
 }) {
-  const accept = templates.find((t) => t.purpose === "pilot_accept");
+  const accept = templates.find((t) => t.purpose === "pilot_selected");
   const decline = templates.find((t) => t.purpose === "pilot_decline");
   return (
     <Section
       title="Pilot igénylések"
-      description="A főoldal űrlapjáról. Elfogadáskor a meghívókód magától elkészül, és a „Pilot elfogadása” sablonnal mehet a levél; elutasításhoz a „Pilot elutasítása” sablon."
+      description="A főoldal űrlapjáról. Kiválasztáskor a „Pilot kiválasztás” sablon megy ki (kód nélkül): bekerült, és mikor indul. A kódot a kezdés napján kapja meg. Elutasításhoz a „Pilot elutasítása” sablon."
     >
       {autoAccept && <AutoAcceptSettings key={`${autoAccept.enabled}-${autoAccept.limit}-${autoAccept.used}`} s={autoAccept} hasTemplate={Boolean(accept)} canSend={canSend} invited={autoInvited} />}
       {(!accept || !decline) && (
         <p className="rounded-xl bg-warning-soft px-4 py-3 text-sm text-warning">
-          {!accept && !decline ? "Még nincs elfogadó és elutasító sablon." : !accept ? "Még nincs elfogadó sablon." : "Még nincs elutasító sablon."} Lent, a Sablonok
+          {!accept && !decline ? "Még nincs kiválasztó és elutasító sablon." : !accept ? "Még nincs kiválasztó sablon." : "Még nincs elutasító sablon."} Lent, a Sablonok
           résznél egy kattintással létrehozhatod őket.
         </p>
       )}
@@ -248,6 +280,80 @@ function Requests({
         </ul>
       ) : (
         <p className="rounded-xl bg-surface px-4 py-6 text-center text-sm text-muted">Nincs új igénylés.</p>
+      )}
+    </Section>
+  );
+}
+
+function SelectedTesters({
+  selected,
+  start,
+  hasCodeTemplate,
+  canSend,
+  now,
+}: {
+  selected: Prospect[];
+  start: PilotStart | null;
+  hasCodeTemplate: boolean;
+  canSend: boolean;
+  now: number;
+}) {
+  const [value, setValue] = useState(start?.at ? utcToZonedLocal(start.at) : "");
+  const [pending, startTransition] = useTransition();
+  const due = pilotCodesDue(start?.at, new Date(now));
+  const saveStart = () =>
+    startTransition(async () => {
+      const r = await savePilotStartAction({ start: value }).catch(actionFailed);
+      toast({ message: r.ok ? (value ? "Kezdés mentve." : "Automatikus küldés kikapcsolva.") : r.error });
+    });
+  const sendNow = () =>
+    startTransition(async () => {
+      if (!window.confirm(`Most kiküldöd a meghívókódot mind a(z) ${selected.length} kiválasztott tesztelőnek?`)) return;
+      const r = await sendPilotCodesNowAction().catch(actionFailed);
+      toast({ message: r.ok ? (r.failed ? `${r.sent} kód kiment, ${r.failed} nem.` : `${r.sent} kód kiment.`) : r.error });
+    });
+  return (
+    <Section
+      title={`Kiválasztott tesztelők (${selected.length})`}
+      description="Ők már tudják, hogy bekerültek. A kezdés napján reggel 7-kor a „Pilot elfogadása” sablonnal megkapják a meghívókódot; ha valaki addig nem kap kódot, itt marad."
+    >
+      <div className="flex flex-wrap items-end gap-3 rounded-xl bg-surface px-4 py-3">
+        <Field label="Kódok kiküldése (Budapest)" htmlFor="pilot-start">
+          <Input id="pilot-start" type="datetime-local" value={value} onChange={(e) => setValue(e.target.value)} className="w-56" />
+        </Field>
+        <Button size="sm" variant="secondary" onClick={saveStart} disabled={pending}>
+          Mentés
+        </Button>
+        <Button size="sm" onClick={sendNow} disabled={pending || !selected.length || !hasCodeTemplate || !canSend}>
+          {pending ? <Loader2 className="animate-spin" /> : <Send />} Kódok kiküldése most
+        </Button>
+        <p className="w-full text-sm text-muted">
+          {!start?.at
+            ? "Nincs beállított kezdés: a kódok csak a gombbal mennek ki."
+            : due
+              ? "A kezdés ideje elmúlt: a reggeli futás a még várakozóknak is kiküldi a kódot."
+              : `A kódok ${formatDateTime(start.at)} után, az első reggeli futással mennek ki.`}
+        </p>
+        {(!hasCodeTemplate || !canSend) && (
+          <p className="w-full text-sm text-warning">
+            {!hasCodeTemplate ? "Kell egy „Pilot elfogadása” sablon a {{kod}} mezővel (lent, a Sablonoknál)" : "Kell egy csatlakoztatott, küldésre jogosult postafiók"} – nélküle a kódok nem mennek ki.
+          </p>
+        )}
+      </div>
+      {selected.length ? (
+        <ul className="flex flex-col divide-y divide-border rounded-xl border border-border">
+          {selected.map((p) => (
+            <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm">
+              <span className="min-w-0">
+                <span className="font-medium text-ink">{p.fullName}</span>
+                <span className="text-muted"> · {[p.agency, p.city].filter(Boolean).join(" · ") || p.email}</span>
+              </span>
+              <span className="text-xs text-subtle break-all">{p.email}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="rounded-xl bg-surface px-4 py-6 text-center text-sm text-muted">Még nincs kiválasztott tesztelő.</p>
       )}
     </Section>
   );
@@ -363,7 +469,7 @@ function RequestCard({
       {mode === null ? (
         <div className="flex flex-wrap gap-2">
           <Button size="sm" onClick={() => setMode("accept")} disabled={!accept}>
-            <Check /> Elfogadás
+            <Check /> Kiválasztás
           </Button>
           <Button size="sm" variant="secondary" onClick={() => setMode("decline")} disabled={!decline}>
             <X /> Elutasítás levéllel
@@ -409,7 +515,7 @@ function Templates({ templates }: { templates: OutreachTemplate[] }) {
       action={
         editing === null && (
           <div className="flex flex-wrap gap-2">
-            {(["pilot_accept", "pilot_decline"] as const)
+            {(["pilot_selected", "pilot_accept", "pilot_decline"] as const)
               .filter((k) => !templates.some((t) => t.purpose === k))
               .map((k) => (
                 <Button key={k} size="sm" variant="secondary" onClick={() => setEditing({ id: "", updatedAt: "", ...STARTERS[k] })}>
@@ -474,7 +580,8 @@ function TemplateEditor({ template, starter, onDone }: { template: OutreachTempl
         <Field label="Használat" htmlFor="tpl-purpose">
           <Select id="tpl-purpose" value={purpose} onChange={(e) => setPurpose(e.target.value as TemplatePurpose | "")}>
             <option value="">Megkeresés (általános)</option>
-            <option value="pilot_accept">Pilot igénylés elfogadása</option>
+            <option value="pilot_selected">Pilot kiválasztás (kód nélkül)</option>
+            <option value="pilot_accept">Pilot elfogadása (meghívókóddal, a kezdés napján)</option>
             <option value="pilot_decline">Pilot igénylés elutasítása</option>
           </Select>
         </Field>

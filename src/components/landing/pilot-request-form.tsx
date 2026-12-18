@@ -7,7 +7,7 @@ import { requestPilotAction, type PilotRequestState } from "@/app/pilot-actions"
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/form";
 
-/** "30 napos pilot igénylése": name and email, the rest optional. */
+/** The pilot application: name and email, the rest optional. Applicants are picked by hand; the pilot starts on 15 January. */
 export function PilotRequestForm() {
   const [state, action, pending] = useActionState<PilotRequestState, FormData>(requestPilotAction, null);
   const started = useRef<HTMLInputElement>(null);
@@ -19,9 +19,9 @@ export function PilotRequestForm() {
     return (
       <div role="status" className="flex flex-col items-center gap-3 rounded-3xl border border-border bg-background px-6 py-12 text-center">
         <CheckCircle2 className="size-10 text-success" />
-        <p className="text-xl font-medium text-ink">Köszönöm, megkaptam!</p>
+        <p className="text-xl font-medium text-ink">Köszönöm, megkaptam a jelentkezésed!</p>
         <p className="max-w-md text-[15px] text-muted">
-          Egy munkanapon belül e-mailben válaszolok a meghívókóddal. Addig is megnézheted a{" "}
+          Minden jelentkezést személyesen nézek át, és e-mailben értesítelek, hogy bekerültél-e. A pilot január 15-én indul. Addig is megnézheted a{" "}
           <Link href="/bemutato" className="font-medium text-ink underline underline-offset-2">
             2 perces bemutatót
           </Link>
@@ -69,7 +69,7 @@ export function PilotRequestForm() {
           <Link href="/adatvedelem" className="underline underline-offset-2 hover:text-ink">
             adatkezelési tájékoztatót
           </Link>
-          , és hozzájárulok, hogy az igénylésem miatt felvegyétek velem a kapcsolatot.
+          , és hozzájárulok, hogy a jelentkezésem miatt felvegyétek velem a kapcsolatot.
         </span>
       </label>
       {state && !state.ok && (
@@ -78,7 +78,7 @@ export function PilotRequestForm() {
         </p>
       )}
       <Button type="submit" size="lg" disabled={pending} className="w-full sm:w-auto sm:self-start">
-        {pending ? <Loader2 className="animate-spin" /> : <Send />} Pilot igénylése
+        {pending ? <Loader2 className="animate-spin" /> : <Send />} Jelentkezés
       </Button>
       <p className="text-xs text-muted">30 napig ingyenes, kártya nélkül. Utána csak akkor fizetsz, ha maradsz.</p>
     </form>
