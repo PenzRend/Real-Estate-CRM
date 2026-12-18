@@ -7,15 +7,19 @@ import { adminEmails, autoAcceptPilot, type AutoAcceptResult } from "@/lib/outre
 import { pushToUser } from "@/lib/push/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { asBackgroundJob } from "@/lib/supabase/db";
+import { PILOT_ACKS, PILOT_TERMS_VERSION } from "@/lib/outreach/pilot-terms";
 
-// The landing page's "30 napos pilot igénylése" form. Anyone can send it, so it
+// The landing page's pilot application (two pages: details, then what happens
+// next and the acknowledgments). Anyone can send it, so it
 // writes with the service key after its own checks: a hidden trap field, a
 // minimum fill time, a cap on requests per hour, and one request per address
-// a day. The request joins the admin's outreach contacts (Admin → Megkeresések).
-// While automatic slots last (the first 10 by default), the invite goes out at
-// once; the rest wait for the admin's review.
+// a day. The request joins the admin's outreach contacts (Admin → Megkeresések)
+// and waits for the admin's review (automatic invites are off by default).
+// The acknowledgments are required, and the accepted wording's version is
+// stored with the request.
 
-export type PilotRequestState = { ok: true } | { ok: false; error: string; fields?: Record<string, string> } | null;
+/** `step`: which page of the form the error belongs to. */
+export type PilotRequestState = { ok: true } | { ok: false; error: string; step?: 1 | 2; fields?: Record<string, string> } | null;
 
 const MIN_FILL_MS = 2500;
 const HOURLY_CAP = 30;
@@ -39,15 +43,18 @@ const schema = z.object({
 
 export async function requestPilotAction(_prev: PilotRequestState, form: FormData): Promise<PilotRequestState> {
   const get = (k: string) => (typeof form.get(k) === "string" ? (form.get(k) as string) : "");
-  const fields = { fullName: get("fullName"), email: get("email"), phone: get("phone"), agency: get("agency"), city: get("city"), message: get("message") };
+  const fields: Record<string, string> = { fullName: get("fullName"), email: get("email"), phone: get("phone"), agency: get("agency"), city: get("city"), message: get("message") };
+  for (const k of ["consent", ...PILOT_ACKS.map((a) => a.name)]) fields[k] = get(k);
 
   // Bots: the hidden field is filled, or the form came back faster than a person types.
   const started = Number(get("started"));
   if (get("website") || !Number.isFinite(started) || Date.now() - started < MIN_FILL_MS) return { ok: true };
 
   const parsed = schema.safeParse(fields);
-  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message, fields };
-  if (get("consent") !== "on") return { ok: false, error: "A jelentkezéshez fogadd el az adatkezelési tájékoztatót.", fields };
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message, step: 1, fields };
+  const missingAck = PILOT_ACKS.find((a) => get(a.name) !== "on");
+  if (missingAck) return { ok: false, error: missingAck.error, step: 2, fields };
+  if (get("consent") !== "on") return { ok: false, error: "A jelentkezéshez fogadd el az adatkezelési tájékoztatót.", step: 2, fields };
   const d = parsed.data;
 
   const admin = createAdminClient();
@@ -79,6 +86,8 @@ export async function requestPilotAction(_prev: PilotRequestState, form: FormDat
       .update({
         requested_at: nowIso,
         request_message: d.message,
+        pilot_terms_version: PILOT_TERMS_VERSION,
+        pilot_terms_accepted_at: nowIso,
         phone: existing.phone ?? d.phone,
         agency: existing.agency ?? d.agency,
         city: existing.city ?? d.city,
@@ -102,6 +111,8 @@ export async function requestPilotAction(_prev: PilotRequestState, form: FormDat
         status: "requested",
         requested_at: nowIso,
         request_message: d.message,
+        pilot_terms_version: PILOT_TERMS_VERSION,
+        pilot_terms_accepted_at: nowIso,
       })
       .select("id")
       .single();

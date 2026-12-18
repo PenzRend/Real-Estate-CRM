@@ -99,6 +99,7 @@ async function mailJob(admin: SupabaseClient): Promise<JobResult> {
     leadsAnnounced: await announceNewLeads(admin),
     chatNotified: await announceChatMessages(admin),
     feedbackPrompts: await feedbackPrompts(admin, new Date()),
+    ...(await pilotCodesJob(admin, new Date())),
   };
 }
 
@@ -344,11 +345,17 @@ async function dailyJob(admin: SupabaseClient, now: Date): Promise<JobResult> {
     ...(await summariesJob(admin, now, "week")),
     ...(await summariesJob(admin, now, "month")),
     ...(await assistantRetentionJob(admin, now)),
-    ...(await pilotCodesJob(admin, now)),
   };
 }
 
-/** On the pilot's start date: the selected testers' sign-up codes, and a note to the admin about how it went. */
+/** A problem with the pilot codes is told to the admin at most this often (the job runs every few minutes). */
+const PILOT_ALERT_EVERY_MS = 6 * 3_600_000;
+
+/**
+ * From the pilot's start moment (e.g. 15 Jan 10:00), in the every-few-minutes
+ * job: the selected testers' sign-up codes, and a note to the admin. Before
+ * the start it only reads one setting.
+ */
 async function pilotCodesJob(admin: SupabaseClient, now: Date): Promise<JobResult> {
   const origin = await appOrigin().catch(() => "https://www.flavio.hu");
   const r = await sendPilotCodes(admin, origin, now).catch((e) => {
@@ -356,7 +363,14 @@ async function pilotCodesJob(admin: SupabaseClient, now: Date): Promise<JobResul
     return null;
   });
   if (!r) return { pilotCodes: "failed" };
-  if (!r.ok && (r.reason === "not_due" || r.reason === "none_selected")) return { pilotCodes: r.reason };
+  if (!r.ok && (r.reason === "not_due" || r.reason === "none_selected")) return {};
+  if (r.ok && !r.sent && !r.failed) return {};
+  // Codes sent: always told. A problem (failed sends are retried each run): at most every few hours.
+  if (!r.ok || !r.sent) {
+    const { data: s } = await admin.from("outreach_settings").select("pilot_codes_alerted_at").maybeSingle();
+    if (s?.pilot_codes_alerted_at && now.getTime() - Date.parse(s.pilot_codes_alerted_at) < PILOT_ALERT_EVERY_MS) return { pilotCodes: r.ok ? 0 : r.reason };
+    await admin.from("outreach_settings").update({ pilot_codes_alerted_at: now.toISOString() }).eq("id", true);
+  }
   const body = r.ok
     ? r.failed
       ? `${r.sent} meghívókód kiment, ${r.failed} nem ment ki – nézd meg a Megkeresések fülön.`

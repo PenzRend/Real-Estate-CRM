@@ -82,7 +82,7 @@ const STARTERS: Record<TemplatePurpose, { name: string; subject: string; body: s
 
 Gratulálok, bekerültél a Flavio pilot tesztelői közé!
 
-A pilot január 15-én indul. Aznap reggel e-mailben megkapod a meghívókódodat és a regisztrációs linket; addig nincs teendőd.
+A pilot január 15-én 10 órakor indul: akkor e-mailben megkapod a meghívókódodat és a regisztrációs linket. Addig nincs teendőd.
 
 30 napig ingyenes, kártya nélkül. Ha előtte megnéznéd, hogyan működik: {{bemutato}}
 
@@ -315,7 +315,7 @@ function SelectedTesters({
   return (
     <Section
       title={`Kiválasztott tesztelők (${selected.length})`}
-      description="Ők már tudják, hogy bekerültek. A kezdés napján reggel 7-kor a „Pilot elfogadása” sablonnal megkapják a meghívókódot; ha valaki addig nem kap kódot, itt marad."
+      description="Ők már tudják, hogy bekerültek. A beállított kezdéskor (pár percen belül) a „Pilot elfogadása” sablonnal megkapják a meghívókódot; ha valaki addig nem kap kódot, itt marad."
     >
       <div className="flex flex-wrap items-end gap-3 rounded-xl bg-surface px-4 py-3">
         <Field label="Kódok kiküldése (Budapest)" htmlFor="pilot-start">
@@ -331,8 +331,8 @@ function SelectedTesters({
           {!start?.at
             ? "Nincs beállított kezdés: a kódok csak a gombbal mennek ki."
             : due
-              ? "A kezdés ideje elmúlt: a reggeli futás a még várakozóknak is kiküldi a kódot."
-              : `A kódok ${formatDateTime(start.at)} után, az első reggeli futással mennek ki.`}
+              ? "A kezdés ideje elmúlt: a még várakozók pár percen belül megkapják a kódot."
+              : `A kódok ${formatDateTime(start.at)}-kor, pár percen belül mennek ki.`}
         </p>
         {(!hasCodeTemplate || !canSend) && (
           <p className="w-full text-sm text-warning">
@@ -466,6 +466,11 @@ function RequestCard({
         <span className="text-xs text-subtle">{p.requestedAt ? formatDateTime(p.requestedAt) : ""}</span>
       </div>
       {p.requestMessage && <p className="rounded-lg bg-surface px-3 py-2 text-sm whitespace-pre-line text-text">{p.requestMessage}</p>}
+      <p className={cn("text-xs", p.termsAcceptedAt ? "text-muted" : "text-warning")}>
+        {p.termsAcceptedAt
+          ? `Elfogadta a pilot feltételeit (tesztverzió, titoktartás, záró visszajelző hívás): ${formatDateTime(p.termsAcceptedAt)}${p.termsVersion ? `, ${p.termsVersion} változat` : ""}`
+          : "A pilot feltételeit még nem fogadta el (a régi űrlapon jelentkezett)."}
+      </p>
       {mode === null ? (
         <div className="flex flex-wrap gap-2">
           <Button size="sm" onClick={() => setMode("accept")} disabled={!accept}>

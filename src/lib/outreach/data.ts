@@ -54,6 +54,9 @@ export type Prospect = {
   requestMessage: string | null;
   /** When the website request got its invite automatically (one of the first N). */
   autoInvitedAt: string | null;
+  /** When the applicant accepted the pilot terms on the form, and which wording. */
+  termsAcceptedAt: string | null;
+  termsVersion: string | null;
   sentCount: number;
   messages: OutreachMessage[];
 };
@@ -192,7 +195,7 @@ export async function listOutreach(): Promise<{
     admin.from("outreach_templates").select("id, name, subject, body, purpose, updated_at").order("created_at"),
     admin
       .from("outreach_prospects")
-      .select("id, full_name, email, phone, agency, city, source, personal_note, notes, status, signup_code_id, last_contacted_at, replied_at, next_follow_up_at, created_at, requested_at, request_message, auto_invited_at")
+      .select("id, full_name, email, phone, agency, city, source, personal_note, notes, status, signup_code_id, last_contacted_at, replied_at, next_follow_up_at, created_at, requested_at, request_message, auto_invited_at, pilot_terms_accepted_at, pilot_terms_version")
       .order("created_at", { ascending: false })
       .limit(2000),
     getMailbox(user).catch(() => null),
@@ -250,6 +253,8 @@ export async function listOutreach(): Promise<{
         requestedAt: p.requested_at,
         requestMessage: p.request_message,
         autoInvitedAt: p.auto_invited_at,
+        termsAcceptedAt: p.pilot_terms_accepted_at,
+        termsVersion: p.pilot_terms_version,
         sentCount: msgs.filter((m) => m.direction === "outgoing").length,
         messages: msgs,
       };

@@ -2,11 +2,11 @@ import { describe, expect, it } from "vitest";
 import { pilotCodesDue, templatePurposeProblem } from "@/lib/outreach/pilot-start";
 
 describe("pilotCodesDue", () => {
-  const start = "2027-01-15T06:00:00.000Z"; // 7:00 in Budapest
+  const start = "2027-01-15T09:00:00.000Z"; // 10:00 in Budapest
 
   it("waits until the start moment", () => {
-    expect(pilotCodesDue(start, new Date("2027-01-15T05:59:00Z"))).toBe(false);
-    expect(pilotCodesDue(start, new Date("2027-01-15T06:00:00Z"))).toBe(true);
+    expect(pilotCodesDue(start, new Date("2027-01-15T08:59:00Z"))).toBe(false);
+    expect(pilotCodesDue(start, new Date("2027-01-15T09:00:00Z"))).toBe(true);
     expect(pilotCodesDue(start, new Date("2027-01-20T06:00:00Z"))).toBe(true);
   });
 

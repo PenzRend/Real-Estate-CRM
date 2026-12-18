@@ -269,11 +269,11 @@ export async function saveAutoAcceptAction(input: z.input<typeof autoAcceptSchem
 }
 
 const pilotStartSchema = z.object({
-  /** Budapest wall clock, "2027-01-15T07:00", or empty: codes only by hand. */
+  /** Budapest wall clock, "2027-01-15T10:00", or empty: codes only by hand. */
   start: z.string().trim().regex(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})?$/, "Adj meg egy dátumot és időt."),
 });
 
-/** When the selected testers get their codes automatically (the morning job sends them at 7:00 on or after it). */
+/** When the selected testers get their codes automatically (the every-few-minutes job sends them from then on). */
 export async function savePilotStartAction(input: z.input<typeof pilotStartSchema>): Promise<Result> {
   const ctx = await outreachAdmin();
   if (!ctx) return DENIED;
